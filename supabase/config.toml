@@ -107,7 +107,16 @@ port = 54324
 # sender_name = "Admin"
 
 [storage]
-enabled = false
+# ローカルでは Supabase Storage の S3 互換エンドポイントを本番 R2 の代替として使う
+enabled = true
+file_size_limit = "50MiB"
+
+# backend が公開 URL で配信するバケット。`supabase start` 時に作成される
+[storage.buckets.translated-arxiv-bucket]
+public = true
+
+[storage.buckets.blog-figures]
+public = true
 
 # Image transformation API is available to Supabase Pro plan.
 # [storage.image_transformation]
