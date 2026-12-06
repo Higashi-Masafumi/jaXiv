@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # jaxiv開発手順
 
 ## サービス構成
