@@ -11,6 +11,7 @@
 - Given … When … Then …
 
 ## 検証シナリオ
+（kind は screenshot | video | test。画面操作のない変更は test で、確かめるテストを steps に書く）
 ```yaml evidence
 - id: S1
   kind: screenshot

@@ -24,4 +24,4 @@
 | `env:local` | 検証シナリオに画面操作がある、または手元の DB・秘密情報が必要 |
 | `env:cloud` | ロジック中心で、ユニットテストだけで確かめられる。ドキュメント |
 
-検証シナリオに `screenshot` / `video` があれば必ず `env:local`。
+検証シナリオに `screenshot` / `video` があれば必ず `env:local`。`env:cloud` の検証シナリオは `kind: test` だけにする。
