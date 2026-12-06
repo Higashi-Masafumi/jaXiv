@@ -18,13 +18,13 @@ arXiv 論文をダウンロードして日本語に翻訳・再コンパイル�
 
 ## ローカル起動
 
-Supabase CLI（DB / Auth）、docker compose（API / PDF 解析 / MinIO / Qdrant）、フロントエンドを別々に起動します。
+Supabase CLI（DB / Auth / Storage）、docker compose（API / PDF 解析 / Qdrant）、フロントエンドを別々に起動します。
 
 ```bash
-# 1. Supabase ローカルエミュレータ
+# 1. Supabase ローカルエミュレータ（DB / Auth / Storage）
 supabase start
 
-# 2. アプリケーション（API / PDF 解析 / MinIO / Qdrant）
+# 2. アプリケーション（API / PDF 解析 / Qdrant）
 docker compose up --build --watch
 
 # 3. フロントエンド
@@ -38,10 +38,9 @@ cd frontend && npm install && npm run dev
 | フロントエンド | http://localhost:5173 |
 | API | http://localhost:8001 |
 | PDF 解析 | http://localhost:7860 |
-| MinIO (S3 API) | http://localhost:9000 |
-| MinIO Console | http://localhost:9001 |
 | Qdrant | http://localhost:6333 |
 | Supabase Studio | http://127.0.0.1:54323 |
+| Supabase Storage (S3 API) | http://127.0.0.1:54321/storage/v1/s3 |
 | Supabase Postgres | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` |
 
 鍵類は `supabase status` で確認できます。
@@ -94,7 +93,7 @@ cp frontend/.env.template frontend/.env
 | `config.toml` の反映 | `supabase stop && supabase start` |
 | DB を完全初期化 | `supabase stop --no-backup && supabase start` |
 
-スキーマ変更は **Alembic**（`backend/alembic/versions/`）で管理し、`docker compose up` 時に `alembic upgrade head` が自動実行されます。MinIO のバケット作成と読み取り公開設定も Compose 起動時に自動で行われます。
+スキーマ変更は **Alembic**（`backend/alembic/versions/`）で管理し、`docker compose up` 時に `alembic upgrade head` が自動実行されます。オブジェクトストレージの公開バケットは `supabase/config.toml` に定義しており、`supabase start` 時に自動で作成されます。
 
 ## ホットリロード
 
