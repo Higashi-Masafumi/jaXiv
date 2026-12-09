@@ -10,6 +10,7 @@ from application.unit_of_works import (
 	BlogPostUnitOfWork,
 	ChatThreadUnitOfWork,
 	DigestUnitOfWork,
+	UploadedPdfUnitOfWork,
 )
 from application.usecase import (
 	ArxivRedirector,
@@ -25,12 +26,15 @@ from application.usecase import (
 	GetMyGenerationCountUseCase,
 	GetMySubscriptionUseCase,
 	GetMyTopicSubscriptionUseCase,
+	GetMyUploadedPdfUseCase,
 	HandleStripeWebhookUseCase,
 	ListBlogPostsUseCase,
 	ListChatThreadsUseCase,
 	ListMyBlogPostsUseCase,
+	ListMyUploadedPdfsUseCase,
 	RagSearchImageUseCase,
 	RagSearchTextUseCase,
+	RegisterUploadedPdfUseCase,
 	SaveTranslatedArxivUseCase,
 	SendWeeklyDigestsUseCase,
 	StartCheckoutUseCase,
@@ -54,6 +58,7 @@ from domain.gateways import (
 	IPdfFigureExtractor,
 	IQueryEmbeddingGateway,
 	ITexTranslationGateway,
+	IUploadedPdfValidator,
 )
 from domain.repositories import (
 	IBlogPostRepository,
@@ -64,6 +69,8 @@ from domain.repositories import (
 	ITextChunkRepository,
 	ITopicSubscriptionRepository,
 	ITranslatedArxivRepository,
+	IUploadedPdfRepository,
+	IUploadedPdfStorageRepository,
 	IUsageRepository,
 	IUserSubscriptionRepository,
 )
@@ -86,11 +93,13 @@ from infrastructure.pdf import (
 	HttpPdfChunkAnalyzer,
 	HttpPdfFigureAnalyzer,
 	HttpPdfFigureExtractor,
+	PyMuPdfUploadedPdfValidator,
 )
 from infrastructure.postgres import (
 	PostgresBlogPostUnitOfWork,
 	PostgresChatThreadUnitOfWork,
 	PostgresDigestUnitOfWork,
+	PostgresUploadedPdfUnitOfWork,
 	create_async_session_factory,
 	get_async_session,
 )
@@ -99,11 +108,17 @@ from infrastructure.postgres.repositories import (
 	PostgresChatThreadRepository,
 	PostgresTopicSubscriptionRepository,
 	PostgresTranslatedArxivRepository,
+	PostgresUploadedPdfRepository,
 	PostgresUserSubscriptionRepository,
 )
 from infrastructure.qdrant import QdrantFigureChunkRepository, QdrantTextChunkRepository
 from infrastructure.resend import ResendEmailGateway
-from infrastructure.s3 import S3FigureStorageRepository, S3StorageRepository
+from infrastructure.s3 import (
+	S3FigureStorageRepository,
+	S3StorageRepository,
+	S3UploadedPdfStorageRepository,
+)
+from infrastructure.s3.config import get_s3_storage_config
 from infrastructure.stripe import StripeBillingGateway, StripeConfig, get_stripe_config
 from infrastructure.tex_translation import HttpTexTranslationGateway
 from infrastructure.usage.role_based_usage_repository import RoleBasedUsageRepository
@@ -656,3 +671,53 @@ def get_send_weekly_digests_use_case(
 		digest_unit_of_work=digest_unit_of_work,
 		email_gateway=email_gateway,
 	)
+
+
+# --------------------------------------
+# Uploaded PDFs
+# --------------------------------------
+def get_uploaded_pdf_unit_of_work() -> UploadedPdfUnitOfWork:
+	return PostgresUploadedPdfUnitOfWork(session_factory=create_async_session_factory())
+
+
+def get_uploaded_pdf_storage_repository() -> IUploadedPdfStorageRepository:
+	return S3UploadedPdfStorageRepository(config=get_s3_storage_config())
+
+
+def get_uploaded_pdf_validator() -> IUploadedPdfValidator:
+	return PyMuPdfUploadedPdfValidator()
+
+
+def get_register_uploaded_pdf(
+	validator: Annotated[IUploadedPdfValidator, Depends(get_uploaded_pdf_validator)],
+	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
+	uploaded_pdf_unit_of_work: Annotated[
+		UploadedPdfUnitOfWork, Depends(get_uploaded_pdf_unit_of_work)
+	],
+) -> RegisterUploadedPdfUseCase:
+	return RegisterUploadedPdfUseCase(
+		validator=validator, storage=storage, uploaded_pdf_unit_of_work=uploaded_pdf_unit_of_work
+	)
+
+
+async def get_uploaded_pdf_repository(
+	session: Annotated[AsyncSession, Depends(get_async_session)],
+) -> IUploadedPdfRepository:
+	return PostgresUploadedPdfRepository(session=session)
+
+
+def get_list_my_uploaded_pdfs(
+	uploaded_pdf_repository: Annotated[
+		IUploadedPdfRepository, Depends(get_uploaded_pdf_repository)
+	],
+) -> ListMyUploadedPdfsUseCase:
+	return ListMyUploadedPdfsUseCase(uploaded_pdf_repository=uploaded_pdf_repository)
+
+
+def get_get_my_uploaded_pdf(
+	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
+	uploaded_pdf_repository: Annotated[
+		IUploadedPdfRepository, Depends(get_uploaded_pdf_repository)
+	],
+) -> GetMyUploadedPdfUseCase:
+	return GetMyUploadedPdfUseCase(storage=storage, uploaded_pdf_repository=uploaded_pdf_repository)

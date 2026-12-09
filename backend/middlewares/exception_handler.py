@@ -15,6 +15,8 @@ from domain.errors import (
 	DomainUnexpectedError,
 	GenerationLimitExceededError,
 	PdfProcessingError,
+	PdfTooLargeError,
+	UploadedPdfRejectedError,
 )
 
 
@@ -35,6 +37,12 @@ class ExceptionHandler(BaseHTTPMiddleware):
 		except PdfProcessingError as e:
 			self.logger.error(f'PdfProcessingError: {e.detail}')
 			exc = HTTPException(status_code=502, detail=e.detail)
+		except PdfTooLargeError as e:
+			self.logger.error(f'PdfTooLargeError: {e.detail}')
+			exc = HTTPException(status_code=413, detail={'reason': e.reason})
+		except UploadedPdfRejectedError as e:
+			self.logger.error(f'UploadedPdfRejectedError: {e.detail}')
+			exc = HTTPException(status_code=400, detail={'reason': e.reason})
 		except DomainBadRequestError as e:
 			self.logger.error(f'DomainBadRequestError: {e.detail}')
 			exc = HTTPException(status_code=400, detail=e.detail)

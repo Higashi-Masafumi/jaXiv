@@ -43,6 +43,9 @@ import type {
   GetMyChatDailyCountApiV1ChatMyDailyCountGetResponses,
   GetMyGenerationCountApiV1BlogMyGenerationCountGetData,
   GetMyGenerationCountApiV1BlogMyGenerationCountGetResponses,
+  GetMyPdfApiV1PdfsPdfIdGetData,
+  GetMyPdfApiV1PdfsPdfIdGetErrors,
+  GetMyPdfApiV1PdfsPdfIdGetResponses,
   GetMySubscriptionApiV1BillingMeGetData,
   GetMySubscriptionApiV1BillingMeGetResponses,
   GetMyTopicSubscriptionApiV1SubscriptionsMeGetData,
@@ -56,12 +59,18 @@ import type {
   ListMyBlogsApiV1BlogMyGetData,
   ListMyBlogsApiV1BlogMyGetErrors,
   ListMyBlogsApiV1BlogMyGetResponses,
+  ListMyPdfsApiV1PdfsGetData,
+  ListMyPdfsApiV1PdfsGetErrors,
+  ListMyPdfsApiV1PdfsGetResponses,
   RagSearchImageApiV1BlogPaperIdRagImagePostData,
   RagSearchImageApiV1BlogPaperIdRagImagePostErrors,
   RagSearchImageApiV1BlogPaperIdRagImagePostResponses,
   RagSearchTextApiV1BlogPaperIdRagTextPostData,
   RagSearchTextApiV1BlogPaperIdRagTextPostErrors,
   RagSearchTextApiV1BlogPaperIdRagTextPostResponses,
+  RegisterPdfApiV1PdfsPostData,
+  RegisterPdfApiV1PdfsPostErrors,
+  RegisterPdfApiV1PdfsPostResponses,
   RootGetData,
   RootGetResponses,
   SendWeeklyDigestsApiV1SubscriptionsInternalSendWeeklyDigestsPostData,
@@ -617,6 +626,59 @@ export const sendWeeklyDigestsApiV1SubscriptionsInternalSendWeeklyDigestsPost =
       url: '/api/v1/subscriptions/internal/send-weekly-digests',
       ...options,
     })
+
+/**
+ * List My Pdfs
+ */
+export const listMyPdfsApiV1PdfsGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListMyPdfsApiV1PdfsGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    ListMyPdfsApiV1PdfsGetResponses,
+    ListMyPdfsApiV1PdfsGetErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/pdfs',
+    ...options,
+  })
+
+/**
+ * Register Pdf
+ */
+export const registerPdfApiV1PdfsPost = <ThrowOnError extends boolean = false>(
+  options: Options<RegisterPdfApiV1PdfsPostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    RegisterPdfApiV1PdfsPostResponses,
+    RegisterPdfApiV1PdfsPostErrors,
+    ThrowOnError
+  >({
+    ...formDataBodySerializer,
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/pdfs',
+    ...options,
+    headers: {
+      'Content-Type': null,
+      ...options.headers,
+    },
+  })
+
+/**
+ * Get My Pdf
+ */
+export const getMyPdfApiV1PdfsPdfIdGet = <ThrowOnError extends boolean = false>(
+  options: Options<GetMyPdfApiV1PdfsPdfIdGetData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetMyPdfApiV1PdfsPdfIdGetResponses,
+    GetMyPdfApiV1PdfsPdfIdGetErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/pdfs/{pdf_id}',
+    ...options,
+  })
 
 /**
  * Root

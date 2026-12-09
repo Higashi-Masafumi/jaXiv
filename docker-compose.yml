@@ -102,8 +102,11 @@ services:
       S3_ACCESS_KEY_ID: 625729a08b95bf1b7ff351a663f3a23c
       S3_SECRET_ACCESS_KEY: 850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907
       S3_REGION: local
+      # 署名付き URL はブラウザが開くので、ホスト側から届くエンドポイントで署名する。
+      S3_PRESIGN_ENDPOINT_URL: http://localhost:54321/storage/v1/s3
       TRANSLATED_ARXIV_BUCKET_NAME: translated-arxiv-bucket
       BLOG_FIGURES_BUCKET_NAME: blog-figures
+      UPLOADED_PDFS_BUCKET_NAME: uploaded-pdfs
       # API が返す URL はブラウザからアクセスするため、Docker 内部名ではなくホスト側 URL を使う。
       TRANSLATED_ARXIV_PUBLIC_BASE_URL: http://localhost:54321/storage/v1/object/public/translated-arxiv-bucket
       BLOG_FIGURES_PUBLIC_BASE_URL: http://localhost:54321/storage/v1/object/public/blog-figures

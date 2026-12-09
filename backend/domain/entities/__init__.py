@@ -20,6 +20,7 @@ from .generation_job import (
 from .figure import ExtractedFigure, FigureWithEmbedding, UploadedFigure
 from .pdf_paper import PdfPaperMetadata
 from .text_chunk import TextChunkWithEmbedding
+from .uploaded_pdf import UploadedPdf
 from .user_subscription import SubscriptionPlan, UserSubscription
 
 __all__ = [
@@ -45,4 +46,5 @@ __all__ = [
 	'TypedBlogChunk',
 	'UploadedFigure',
 	'UserSubscription',
+	'UploadedPdf',
 ]

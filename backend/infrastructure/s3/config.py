@@ -29,6 +29,14 @@ class S3StorageConfig(BaseSettings):
 	s3_secret_access_key: SecretStr = Field(
 		default=SecretStr(''), description='Secret access key for the S3-compatible endpoint'
 	)
+	s3_presign_endpoint_url: str = Field(
+		default='',
+		description=(
+			'Endpoint written into presigned URLs, when browsers reach the storage at a '
+			'different host than the backend does (e.g. host.docker.internal locally). '
+			'Empty means s3_endpoint_url.'
+		),
+	)
 	s3_region: str = Field(default='auto', description="Region name. Cloudflare R2 expects 'auto'.")
 
 	translated_arxiv_bucket_name: str = Field(
@@ -37,6 +45,10 @@ class S3StorageConfig(BaseSettings):
 	)
 	blog_figures_bucket_name: str = Field(
 		default='blog-figures', description='The name of the bucket for blog figures'
+	)
+	uploaded_pdfs_bucket_name: str = Field(
+		default='uploaded-pdfs',
+		description='The name of the private bucket for PDFs uploaded by users',
 	)
 
 	translated_arxiv_public_base_url: str = Field(

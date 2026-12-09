@@ -4,7 +4,9 @@ Each test gets a throwaway database on the local Supabase cluster (``supabase st
 so the developer's own ``postgres`` database is never touched.
 """
 
-from collections.abc import Callable, Iterator
+import asyncio
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 
 import psycopg2
@@ -12,7 +14,24 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from psycopg2.extensions import connection as PgConnection
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 from uuid6 import uuid7
+
+from controller.pdf import router as pdf_router
+from infrastructure.dependencies import (
+	get_required_user_id,
+	get_uploaded_pdf_storage_repository,
+	get_uploaded_pdf_unit_of_work,
+)
+from infrastructure.postgres import PostgresUploadedPdfUnitOfWork, get_async_session
+from infrastructure.s3 import S3UploadedPdfStorageRepository
+from infrastructure.s3.client import S3Client, create_s3_client
+from infrastructure.s3.config import S3StorageConfig
+from middlewares.exception_handler import ExceptionHandler
 
 LOCAL_SUPABASE_HOST = '127.0.0.1:54322'
 LOCAL_SUPABASE_ADMIN_URL = f'postgresql://postgres:postgres@{LOCAL_SUPABASE_HOST}/postgres'
@@ -76,3 +95,100 @@ def head_db(database_url: str, upgrade: Callable[[str], None]) -> Iterator[PgCon
 	conn = psycopg2.connect(database_url)
 	yield conn
 	conn.close()
+
+
+# region Uploaded PDF API
+
+LOCAL_S3_CONFIG = S3StorageConfig(
+	# Fixed keys of the local Supabase CLI (same values as docker-compose.yml).
+	s3_endpoint_url='http://127.0.0.1:54321/storage/v1/s3',
+	# Signed for another host than the backend uses, like docker-compose.yml does.
+	s3_presign_endpoint_url='http://localhost:54321/storage/v1/s3',
+	s3_access_key_id=SecretStr('625729a08b95bf1b7ff351a663f3a23c'),
+	s3_secret_access_key=SecretStr(
+		'850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907'
+	),
+	s3_region='local',
+	uploaded_pdfs_bucket_name=f'uploaded-pdfs-test-{uuid7().hex[:12]}',
+)
+
+
+async def _run_s3(action: Callable[[S3Client], Awaitable[object]]) -> None:
+	async with create_s3_client(LOCAL_S3_CONFIG) as s3:
+		await action(s3)
+
+
+async def _empty_and_delete_bucket(s3: S3Client) -> None:
+	bucket = LOCAL_S3_CONFIG.uploaded_pdfs_bucket_name
+	listed = await s3.list_objects_v2(Bucket=bucket)
+	for obj in listed.get('Contents', []):
+		await s3.delete_object(Bucket=bucket, Key=obj['Key'])
+	await s3.delete_bucket(Bucket=bucket)
+
+
+@pytest.fixture(scope='session')
+def private_bucket() -> Iterator[S3StorageConfig]:
+	"""A private bucket on the local Supabase Storage, removed after the session."""
+	asyncio.run(
+		_run_s3(lambda s3: s3.create_bucket(Bucket=LOCAL_S3_CONFIG.uploaded_pdfs_bucket_name))
+	)
+	yield LOCAL_S3_CONFIG
+	asyncio.run(_run_s3(_empty_and_delete_bucket))
+
+
+class CurrentUser:
+	"""Who the test client is signed in as; ``None`` means no bearer token."""
+
+	def __init__(self) -> None:
+		self.user_id: uuid.UUID | None = uuid.uuid4()
+
+
+@pytest.fixture
+def current_user() -> CurrentUser:
+	return CurrentUser()
+
+
+@pytest.fixture
+def pdf_api(
+	database_url: str,
+	upgrade: Callable[[str], None],
+	private_bucket: S3StorageConfig,
+	current_user: CurrentUser,
+) -> Iterator[TestClient]:
+	"""The uploaded-PDF API on a migrated throwaway DB and a private test bucket.
+
+	Writes go through the unit of work, reads through the request-scoped session.
+	"""
+	upgrade('head')
+	session_factory = async_sessionmaker(
+		create_async_engine(
+			database_url.replace('postgresql://', 'postgresql+asyncpg://', 1), poolclass=NullPool
+		),
+		expire_on_commit=False,
+	)
+
+	async def request_session() -> AsyncIterator[AsyncSession]:
+		async with session_factory() as session:
+			yield session
+
+	def signed_in_user() -> uuid.UUID:
+		if current_user.user_id is None:
+			raise HTTPException(status_code=401, detail='Authentication required.')
+		return current_user.user_id
+
+	app = FastAPI()
+	app.add_middleware(ExceptionHandler)
+	app.include_router(pdf_router)
+	app.dependency_overrides[get_uploaded_pdf_unit_of_work] = lambda: (
+		PostgresUploadedPdfUnitOfWork(session_factory=session_factory)
+	)
+	app.dependency_overrides[get_async_session] = request_session
+	app.dependency_overrides[get_uploaded_pdf_storage_repository] = lambda: (
+		S3UploadedPdfStorageRepository(config=private_bucket)
+	)
+	app.dependency_overrides[get_required_user_id] = signed_in_user
+	with TestClient(app) as client:
+		yield client
+
+
+# endregion

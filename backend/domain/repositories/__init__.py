@@ -10,6 +10,8 @@ from .i_topic_subscription_repository import ITopicSubscriptionRepository
 from .i_translated_arxiv_repository import ITranslatedArxivRepository
 from .i_usage_repository import IUsageRepository
 from .i_user_subscription_repository import IUserSubscriptionRepository
+from .i_uploaded_pdf_repository import IUploadedPdfRepository
+from .i_uploaded_pdf_storage_repository import IUploadedPdfStorageRepository
 
 __all__ = [
 	'GlobalFigureHit',
@@ -25,4 +27,6 @@ __all__ = [
 	'ITranslatedArxivRepository',
 	'IUsageRepository',
 	'IUserSubscriptionRepository',
+	'IUploadedPdfRepository',
+	'IUploadedPdfStorageRepository',
 ]
