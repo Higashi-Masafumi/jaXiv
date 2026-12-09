@@ -42,8 +42,10 @@ dependencies = [
 [dependency-groups]
 dev = [
     "mypy>=1.17.0",
+    "pytest>=9.2.0",
     "ruff>=0.14.8",
     "types-aioboto3[s3]>=15.5.0",
+    "types-psycopg2>=2.9.21.20261206",
     "types-pyyaml>=6.0.12.20250915",
 ]
 
@@ -54,3 +56,7 @@ exclude = ["alembic/"]
 [[tool.mypy.overrides]]
 module = ["uuid6", "uuid6.*", "fitz", "fitz.*", "ijson", "ijson.*"]
 ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
