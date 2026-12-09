@@ -315,6 +315,82 @@ export type GenerationCountResponseSchema = {
 }
 
 /**
+ * GenerationDetailSchema
+ *
+ * State with the result of a succeeded generation: a blog post ID or a translated PDF URL.
+ */
+export type GenerationDetailSchema = {
+  kind: GenerationKind
+  /**
+   * Status
+   */
+  status: 'not_requested' | 'queued' | 'running' | 'succeeded' | 'failed'
+  /**
+   * Generation Id
+   */
+  generation_id?: string | null
+  /**
+   * Progress
+   */
+  progress?: number | null
+  /**
+   * Error Message
+   */
+  error_message?: string | null
+  /**
+   * Blog Post Id
+   */
+  blog_post_id?: string | null
+  /**
+   * Translation Url
+   */
+  translation_url?: string | null
+}
+
+/**
+ * GenerationKind
+ *
+ * What a generation job produces.
+ */
+export type GenerationKind = 'blog' | 'translation'
+
+/**
+ * GenerationRequestSchema
+ */
+export type GenerationRequestSchema = {
+  kind: GenerationKind
+  /**
+   * Retry
+   */
+  retry?: boolean
+}
+
+/**
+ * GenerationStatusSchema
+ *
+ * State of one generation kind; ``not_requested`` until the first request.
+ */
+export type GenerationStatusSchema = {
+  kind: GenerationKind
+  /**
+   * Status
+   */
+  status: 'not_requested' | 'queued' | 'running' | 'succeeded' | 'failed'
+  /**
+   * Generation Id
+   */
+  generation_id?: string | null
+  /**
+   * Progress
+   */
+  progress?: number | null
+  /**
+   * Error Message
+   */
+  error_message?: string | null
+}
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -376,7 +452,7 @@ export type PaginatedUploadedPdfResponseSchema = {
   /**
    * Items
    */
-  items: Array<UploadedPdfResponseSchema>
+  items: Array<UploadedPdfListItemSchema>
   /**
    * Total
    */
@@ -618,6 +694,36 @@ export type UploadedPdfDetailResponseSchema = {
    * View Url
    */
   view_url: string
+  /**
+   * Generations
+   */
+  generations: Array<GenerationDetailSchema>
+}
+
+/**
+ * UploadedPdfListItemSchema
+ */
+export type UploadedPdfListItemSchema = {
+  /**
+   * Pdf Id
+   */
+  pdf_id: string
+  /**
+   * File Name
+   */
+  file_name: string
+  /**
+   * Byte Size
+   */
+  byte_size: number
+  /**
+   * Created At
+   */
+  created_at: string
+  /**
+   * Generations
+   */
+  generations: Array<GenerationStatusSchema>
 }
 
 /**
@@ -1483,6 +1589,39 @@ export type GetMyPdfApiV1PdfsPdfIdGetResponses = {
 
 export type GetMyPdfApiV1PdfsPdfIdGetResponse =
   GetMyPdfApiV1PdfsPdfIdGetResponses[keyof GetMyPdfApiV1PdfsPdfIdGetResponses]
+
+export type RequestGenerationApiV1PdfsPdfIdJobsPostData = {
+  body: GenerationRequestSchema
+  path: {
+    pdf_id: PdfPaperId
+  }
+  query?: never
+  url: '/api/v1/pdfs/{pdf_id}/jobs'
+}
+
+export type RequestGenerationApiV1PdfsPdfIdJobsPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type RequestGenerationApiV1PdfsPdfIdJobsPostError =
+  RequestGenerationApiV1PdfsPdfIdJobsPostErrors[keyof RequestGenerationApiV1PdfsPdfIdJobsPostErrors]
+
+export type RequestGenerationApiV1PdfsPdfIdJobsPostResponses = {
+  /**
+   * Already finished
+   */
+  200: GenerationDetailSchema
+  /**
+   * Successful Response
+   */
+  202: GenerationDetailSchema
+}
+
+export type RequestGenerationApiV1PdfsPdfIdJobsPostResponse =
+  RequestGenerationApiV1PdfsPdfIdJobsPostResponses[keyof RequestGenerationApiV1PdfsPdfIdJobsPostResponses]
 
 export type RootGetData = {
   body?: never

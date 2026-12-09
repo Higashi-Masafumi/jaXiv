@@ -3,25 +3,29 @@ import uuid
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Path as PathParam, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Path as PathParam, Query, Response, UploadFile
 
 from application.usecase import (
 	GetMyUploadedPdfUseCase,
 	ListMyUploadedPdfsUseCase,
 	RegisterUploadedPdfUseCase,
+	RequestGenerationUseCase,
 )
+from controller.schemas.generation import GenerationDetailSchema, GenerationRequestSchema
 from controller.schemas.uploaded_pdf import (
 	PaginatedUploadedPdfResponseSchema,
 	UploadedPdfDetailResponseSchema,
 	UploadedPdfPathParams,
 	UploadedPdfResponseSchema,
 )
-from domain.entities import UploadedPdf
+from domain.entities import AuthUser, UploadedPdf
 from domain.value_objects import UserId
 from infrastructure.dependencies import (
 	get_get_my_uploaded_pdf,
 	get_list_my_uploaded_pdfs,
 	get_register_uploaded_pdf,
+	get_request_generation,
+	get_required_auth_user,
 	get_required_user_id,
 )
 from libs import DOWNLOAD_CHUNK_SIZE
@@ -77,3 +81,25 @@ async def get_my_pdf(
 ) -> UploadedPdfDetailResponseSchema:
 	result = await get_my_uploaded_pdf.execute(pdf_id=path_params.pdf_id, owner_id=UserId(user_id))
 	return UploadedPdfDetailResponseSchema.from_result(result)
+
+
+@router.post(
+	'/{pdf_id}/jobs',
+	status_code=202,
+	response_model=GenerationDetailSchema,
+	responses={200: {'model': GenerationDetailSchema, 'description': 'Already finished'}},
+)
+async def request_generation(
+	path_params: Annotated[UploadedPdfPathParams, PathParam()],
+	body: GenerationRequestSchema,
+	auth_user: Annotated[AuthUser, Depends(get_required_auth_user)],
+	request_generation: Annotated[RequestGenerationUseCase, Depends(get_request_generation)],
+	response: Response,
+) -> GenerationDetailSchema:
+	"""Request a generation: 202 while it waits or runs, 200 once it has succeeded or failed."""
+	view = await request_generation.execute(
+		auth_user=auth_user, pdf_id=path_params.pdf_id, kind=body.kind, retry=body.retry
+	)
+	if not view.state.job.is_in_progress:
+		response.status_code = 200
+	return GenerationDetailSchema.from_view(view.state.job.kind, view)

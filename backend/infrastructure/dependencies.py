@@ -10,6 +10,7 @@ from application.unit_of_works import (
 	BlogPostUnitOfWork,
 	ChatThreadUnitOfWork,
 	DigestUnitOfWork,
+	GenerationJobUnitOfWork,
 	UploadedPdfUnitOfWork,
 )
 from application.usecase import (
@@ -35,6 +36,7 @@ from application.usecase import (
 	RagSearchImageUseCase,
 	RagSearchTextUseCase,
 	RegisterUploadedPdfUseCase,
+	RequestGenerationUseCase,
 	SaveTranslatedArxivUseCase,
 	SendWeeklyDigestsUseCase,
 	StartCheckoutUseCase,
@@ -44,6 +46,7 @@ from application.usecase import (
 	UpsertTopicSubscriptionUseCase,
 )
 from domain.entities.auth_user import AuthUser
+from domain.value_objects import GenerationKind
 from domain.gateways import (
 	IArxivSourceFetcher,
 	IBillingGateway,
@@ -66,6 +69,7 @@ from domain.repositories import (
 	IFigureChunkRepository,
 	IFigureStorageRepository,
 	IFileStorageRepository,
+	IGenerationJobRepository,
 	ITextChunkRepository,
 	ITopicSubscriptionRepository,
 	ITranslatedArxivRepository,
@@ -82,6 +86,7 @@ from infrastructure.auth import (
 	get_user_id_from_payload,
 	verify_supabase_jwt,
 )
+from infrastructure.generation import get_generation_config
 from infrastructure.gemini import (
 	GeminiBlogPostGenerator,
 	GeminiChatLLM,
@@ -99,6 +104,7 @@ from infrastructure.postgres import (
 	PostgresBlogPostUnitOfWork,
 	PostgresChatThreadUnitOfWork,
 	PostgresDigestUnitOfWork,
+	PostgresGenerationJobUnitOfWork,
 	PostgresUploadedPdfUnitOfWork,
 	create_async_session_factory,
 	get_async_session,
@@ -106,6 +112,7 @@ from infrastructure.postgres import (
 from infrastructure.postgres.repositories import (
 	PostgresBlogPostRepository,
 	PostgresChatThreadRepository,
+	PostgresGenerationJobRepository,
 	PostgresTopicSubscriptionRepository,
 	PostgresTranslatedArxivRepository,
 	PostgresUploadedPdfRepository,
@@ -706,12 +713,24 @@ async def get_uploaded_pdf_repository(
 	return PostgresUploadedPdfRepository(session=session)
 
 
+async def get_generation_job_repository(
+	session: Annotated[AsyncSession, Depends(get_async_session)],
+) -> IGenerationJobRepository:
+	return PostgresGenerationJobRepository(session=session)
+
+
 def get_list_my_uploaded_pdfs(
 	uploaded_pdf_repository: Annotated[
 		IUploadedPdfRepository, Depends(get_uploaded_pdf_repository)
 	],
+	generation_job_repository: Annotated[
+		IGenerationJobRepository, Depends(get_generation_job_repository)
+	],
 ) -> ListMyUploadedPdfsUseCase:
-	return ListMyUploadedPdfsUseCase(uploaded_pdf_repository=uploaded_pdf_repository)
+	return ListMyUploadedPdfsUseCase(
+		uploaded_pdf_repository=uploaded_pdf_repository,
+		generation_job_repository=generation_job_repository,
+	)
 
 
 def get_get_my_uploaded_pdf(
@@ -719,5 +738,39 @@ def get_get_my_uploaded_pdf(
 	uploaded_pdf_repository: Annotated[
 		IUploadedPdfRepository, Depends(get_uploaded_pdf_repository)
 	],
+	generation_job_repository: Annotated[
+		IGenerationJobRepository, Depends(get_generation_job_repository)
+	],
 ) -> GetMyUploadedPdfUseCase:
-	return GetMyUploadedPdfUseCase(storage=storage, uploaded_pdf_repository=uploaded_pdf_repository)
+	return GetMyUploadedPdfUseCase(
+		storage=storage,
+		uploaded_pdf_repository=uploaded_pdf_repository,
+		generation_job_repository=generation_job_repository,
+	)
+
+
+# --------------------------------------
+# Generation requests
+# --------------------------------------
+def get_generation_job_unit_of_work() -> GenerationJobUnitOfWork:
+	return PostgresGenerationJobUnitOfWork(session_factory=create_async_session_factory())
+
+
+def get_enabled_generation_kinds() -> frozenset[GenerationKind]:
+	return frozenset(get_generation_config().generation_enabled_kinds)
+
+
+def get_request_generation(
+	generation_job_unit_of_work: Annotated[
+		GenerationJobUnitOfWork, Depends(get_generation_job_unit_of_work)
+	],
+	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
+	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
+	enabled_kinds: Annotated[frozenset[GenerationKind], Depends(get_enabled_generation_kinds)],
+) -> RequestGenerationUseCase:
+	return RequestGenerationUseCase(
+		generation_job_unit_of_work=generation_job_unit_of_work,
+		usage_repository=usage_repository,
+		storage=storage,
+		enabled_kinds=enabled_kinds,
+	)
