@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from application.usecase import PaginatedUploadedPdfs, UploadedPdfWithViewUrl
+from controller.schemas.generation import GenerationDetailSchema, GenerationStatusSchema
 from domain.entities import UploadedPdf
 from domain.value_objects import PdfPaperId
 
@@ -31,19 +32,25 @@ class UploadedPdfResponseSchema(BaseModel):
 		)
 
 
+class UploadedPdfListItemSchema(UploadedPdfResponseSchema):
+	generations: list[GenerationStatusSchema]
+
+
 class UploadedPdfDetailResponseSchema(UploadedPdfResponseSchema):
 	view_url: str
+	generations: list[GenerationDetailSchema]
 
 	@classmethod
 	def from_result(cls, result: UploadedPdfWithViewUrl) -> UploadedPdfDetailResponseSchema:
 		return cls(
 			**UploadedPdfResponseSchema.from_entity(result.uploaded_pdf).model_dump(),
 			view_url=result.view_url,
+			generations=GenerationDetailSchema.for_each_kind_views(result.generations),
 		)
 
 
 class PaginatedUploadedPdfResponseSchema(BaseModel):
-	items: list[UploadedPdfResponseSchema]
+	items: list[UploadedPdfListItemSchema]
 	total: int
 	page: int
 	page_size: int
@@ -52,7 +59,19 @@ class PaginatedUploadedPdfResponseSchema(BaseModel):
 	@classmethod
 	def from_result(cls, result: PaginatedUploadedPdfs) -> PaginatedUploadedPdfResponseSchema:
 		return cls(
-			items=[UploadedPdfResponseSchema.from_entity(item) for item in result.items],
+			items=[
+				UploadedPdfListItemSchema(
+					**UploadedPdfResponseSchema.from_entity(item).model_dump(),
+					generations=GenerationStatusSchema.for_each_kind(
+						[
+							state
+							for state in result.generation_states
+							if state.job.document_id == item.id
+						]
+					),
+				)
+				for item in result.items
+			],
 			total=result.total,
 			page=result.page,
 			page_size=result.page_size,

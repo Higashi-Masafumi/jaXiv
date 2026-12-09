@@ -2,6 +2,7 @@ from .postgres_auth_user_repository import PostgresAuthUserRepository
 from .postgres_blog_post_repository import PostgresBlogPostRepository
 from .postgres_chat_thread_repository import PostgresChatThreadRepository
 from .postgres_digest_delivery_repository import PostgresDigestDeliveryRepository
+from .postgres_generation_job_repository import PostgresGenerationJobRepository
 from .postgres_topic_subscription_repository import PostgresTopicSubscriptionRepository
 from .postgres_translated_arxiv_repository import PostgresTranslatedArxivRepository
 from .postgres_uploaded_pdf_repository import PostgresUploadedPdfRepository
@@ -12,6 +13,7 @@ __all__ = [
 	'PostgresBlogPostRepository',
 	'PostgresChatThreadRepository',
 	'PostgresDigestDeliveryRepository',
+	'PostgresGenerationJobRepository',
 	'PostgresTopicSubscriptionRepository',
 	'PostgresTranslatedArxivRepository',
 	'PostgresUploadedPdfRepository',

@@ -13,6 +13,7 @@ from domain.errors import (
 	DomainNotFoundError,
 	DomainUnauthorizedError,
 	DomainUnexpectedError,
+	GenerationKindDisabledError,
 	GenerationLimitExceededError,
 	PdfProcessingError,
 	PdfTooLargeError,
@@ -34,6 +35,9 @@ class ExceptionHandler(BaseHTTPMiddleware):
 				status_code=429,
 				detail={'reason': 'limit_exceeded', 'monthly': e.monthly_count},
 			)
+		except GenerationKindDisabledError as e:
+			self.logger.error(f'GenerationKindDisabledError: {e.kind}')
+			exc = HTTPException(status_code=503, detail={'reason': 'kind_disabled', 'kind': e.kind})
 		except PdfProcessingError as e:
 			self.logger.error(f'PdfProcessingError: {e.detail}')
 			exc = HTTPException(status_code=502, detail=e.detail)

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -66,3 +66,33 @@ class GenerationJob(BaseModel):
 		if v < 0:
 			raise InvalidGenerationAttemptError(v)
 		return v
+
+	@classmethod
+	def request(
+		cls, document_id: uuid.UUID, kind: GenerationKind, requested_by: UserId
+	) -> 'GenerationJob':
+		"""A new queued job; its ID is the generation ID handed to the client."""
+		return cls(
+			id=uuid.uuid4(),
+			document_id=document_id,
+			kind=kind,
+			requested_by=requested_by,
+			created_at=datetime.now(UTC),
+		)
+
+	@staticmethod
+	def should_request_new(latest: 'GenerationJob | None', retry_failed: bool) -> bool:
+		"""Only a first request, or an explicit retry of a failed job, starts a new generation.
+
+		``retry_failed`` is the requester's explicit wish to rerun a failed generation; it has
+		no effect while the latest job is waiting, running or succeeded.
+
+		Otherwise the latest job (waiting, running, succeeded or failed) is the answer.
+		"""
+		if latest is None:
+			return True
+		return latest.status == GenerationJobStatus.FAILED and retry_failed
+
+	@property
+	def is_in_progress(self) -> bool:
+		return self.status in (GenerationJobStatus.QUEUED, GenerationJobStatus.RUNNING)

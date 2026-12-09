@@ -1,5 +1,6 @@
 from domain.errors._base import (
 	DomainBadRequestError,
+	DomainError,
 	DomainExhaustedError,
 	DomainNotFoundError,
 	DomainUnexpectedError,
@@ -129,3 +130,11 @@ class UploadedPdfNotFoundError(DomainNotFoundError):
 	def __init__(self, pdf_id: str):
 		super().__init__(f'Uploaded PDF not found: {pdf_id}')
 		self.pdf_id = pdf_id
+
+
+class GenerationKindDisabledError(DomainError):
+	"""Raised when no worker handles the requested generation kind yet."""
+
+	def __init__(self, kind: str):
+		super().__init__(f'Generation kind is not available: {kind}')
+		self.kind = kind

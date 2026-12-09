@@ -71,6 +71,9 @@ import type {
   RegisterPdfApiV1PdfsPostData,
   RegisterPdfApiV1PdfsPostErrors,
   RegisterPdfApiV1PdfsPostResponses,
+  RequestGenerationApiV1PdfsPdfIdJobsPostData,
+  RequestGenerationApiV1PdfsPdfIdJobsPostErrors,
+  RequestGenerationApiV1PdfsPdfIdJobsPostResponses,
   RootGetData,
   RootGetResponses,
   SendWeeklyDigestsApiV1SubscriptionsInternalSendWeeklyDigestsPostData,
@@ -678,6 +681,30 @@ export const getMyPdfApiV1PdfsPdfIdGet = <ThrowOnError extends boolean = false>(
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/pdfs/{pdf_id}',
     ...options,
+  })
+
+/**
+ * Request Generation
+ *
+ * Request a generation: 202 while it waits or runs, 200 once it has succeeded or failed.
+ */
+export const requestGenerationApiV1PdfsPdfIdJobsPost = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<RequestGenerationApiV1PdfsPdfIdJobsPostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    RequestGenerationApiV1PdfsPdfIdJobsPostResponses,
+    RequestGenerationApiV1PdfsPdfIdJobsPostErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/pdfs/{pdf_id}/jobs',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   })
 
 /**

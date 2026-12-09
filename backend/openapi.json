@@ -1165,6 +1165,70 @@
         }
       }
     },
+    "/api/v1/pdfs/{pdf_id}/jobs": {
+      "post": {
+        "summary": "Request Generation",
+        "description": "Request a generation: 202 while it waits or runs, 200 once it has succeeded or failed.",
+        "operationId": "request_generation_api_v1_pdfs__pdf_id__jobs_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pdf_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PdfPaperId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationDetailSchema"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already finished",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationDetailSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "summary": "Root",
@@ -1680,6 +1744,174 @@
         ],
         "title": "GenerationCountResponseSchema"
       },
+      "GenerationDetailSchema": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/GenerationKind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_requested",
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "generation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation Id"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "blog_post_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blog Post Id"
+          },
+          "translation_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translation Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "status"
+        ],
+        "title": "GenerationDetailSchema",
+        "description": "State with the result of a succeeded generation: a blog post ID or a translated PDF URL."
+      },
+      "GenerationKind": {
+        "type": "string",
+        "enum": [
+          "blog",
+          "translation"
+        ],
+        "title": "GenerationKind",
+        "description": "What a generation job produces."
+      },
+      "GenerationRequestSchema": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/GenerationKind"
+          },
+          "retry_failed": {
+            "type": "boolean",
+            "title": "Retry Failed",
+            "description": "Rerun the generation when its latest attempt failed. Without it, a failed generation is returned as is; it has no effect in any other state.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "GenerationRequestSchema"
+      },
+      "GenerationStatusSchema": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/GenerationKind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_requested",
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "generation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation Id"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "status"
+        ],
+        "title": "GenerationStatusSchema",
+        "description": "State of one generation kind; ``not_requested`` until the first request."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1767,7 +1999,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/UploadedPdfResponseSchema"
+              "$ref": "#/components/schemas/UploadedPdfListItemSchema"
             },
             "type": "array",
             "title": "Items"
@@ -2090,6 +2322,13 @@
           "view_url": {
             "type": "string",
             "title": "View Url"
+          },
+          "generations": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationDetailSchema"
+            },
+            "type": "array",
+            "title": "Generations"
           }
         },
         "type": "object",
@@ -2098,9 +2337,47 @@
           "file_name",
           "byte_size",
           "created_at",
-          "view_url"
+          "view_url",
+          "generations"
         ],
         "title": "UploadedPdfDetailResponseSchema"
+      },
+      "UploadedPdfListItemSchema": {
+        "properties": {
+          "pdf_id": {
+            "type": "string",
+            "title": "Pdf Id"
+          },
+          "file_name": {
+            "type": "string",
+            "title": "File Name"
+          },
+          "byte_size": {
+            "type": "integer",
+            "title": "Byte Size"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "generations": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationStatusSchema"
+            },
+            "type": "array",
+            "title": "Generations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pdf_id",
+          "file_name",
+          "byte_size",
+          "created_at",
+          "generations"
+        ],
+        "title": "UploadedPdfListItemSchema"
       },
       "UploadedPdfResponseSchema": {
         "properties": {

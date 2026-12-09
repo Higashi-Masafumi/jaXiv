@@ -31,6 +31,7 @@ from .upsert_topic_subscription import UpsertTopicSubscriptionUseCase
 from .get_my_uploaded_pdf import GetMyUploadedPdfUseCase, UploadedPdfWithViewUrl
 from .list_my_uploaded_pdfs import ListMyUploadedPdfsUseCase, PaginatedUploadedPdfs
 from .register_uploaded_pdf import RegisterUploadedPdfUseCase
+from .request_generation import RequestGenerationUseCase
 
 __all__ = [
 	'ArxivRedirector',
@@ -70,4 +71,5 @@ __all__ = [
 	'PaginatedUploadedPdfs',
 	'RegisterUploadedPdfUseCase',
 	'UploadedPdfWithViewUrl',
+	'RequestGenerationUseCase',
 ]

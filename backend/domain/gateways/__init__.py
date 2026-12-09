@@ -23,6 +23,7 @@ from .i_pdf_text_chunker import IPdfChunkAnalyzer
 from .i_query_embedding_gateway import IQueryEmbeddingGateway
 from .i_tex_translation_gateway import ITexTranslationGateway
 from .i_uploaded_pdf_validator import IUploadedPdfValidator
+from .i_generation_queue import GenerationMessage, IGenerationQueue
 
 __all__ = [
 	'CheckoutSession',
@@ -49,4 +50,6 @@ __all__ = [
 	'SubscriptionState',
 	'ToolDefinition',
 	'IUploadedPdfValidator',
+	'GenerationMessage',
+	'IGenerationQueue',
 ]

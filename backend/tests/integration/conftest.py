@@ -22,12 +22,21 @@ from sqlalchemy.pool import NullPool
 from uuid6 import uuid7
 
 from controller.pdf import router as pdf_router
+from domain.entities import AuthUser
+from domain.value_objects import GenerationKind, UserId, UserRole
 from infrastructure.dependencies import (
+	get_enabled_generation_kinds,
+	get_generation_job_unit_of_work,
+	get_required_auth_user,
 	get_required_user_id,
 	get_uploaded_pdf_storage_repository,
 	get_uploaded_pdf_unit_of_work,
 )
-from infrastructure.postgres import PostgresUploadedPdfUnitOfWork, get_async_session
+from infrastructure.postgres import (
+	PostgresGenerationJobUnitOfWork,
+	PostgresUploadedPdfUnitOfWork,
+	get_async_session,
+)
 from infrastructure.s3 import S3UploadedPdfStorageRepository
 from infrastructure.s3.client import S3Client, create_s3_client
 from infrastructure.s3.config import S3StorageConfig
@@ -137,10 +146,14 @@ def private_bucket() -> Iterator[S3StorageConfig]:
 
 
 class CurrentUser:
-	"""Who the test client is signed in as; ``None`` means no bearer token."""
+	"""Who the test client is signed in as; ``None`` means no bearer token.
+
+	Signed-in users are on the free plan, so the monthly generation limit applies.
+	"""
 
 	def __init__(self) -> None:
 		self.user_id: uuid.UUID | None = uuid.uuid4()
+		self.enabled_kinds: frozenset[GenerationKind] = frozenset(GenerationKind)
 
 
 @pytest.fixture
@@ -176,6 +189,9 @@ def pdf_api(
 			raise HTTPException(status_code=401, detail='Authentication required.')
 		return current_user.user_id
 
+	def signed_in_auth_user() -> AuthUser:
+		return AuthUser(user_id=UserId(signed_in_user()), role=UserRole.FREE)
+
 	app = FastAPI()
 	app.add_middleware(ExceptionHandler)
 	app.include_router(pdf_router)
@@ -186,7 +202,12 @@ def pdf_api(
 	app.dependency_overrides[get_uploaded_pdf_storage_repository] = lambda: (
 		S3UploadedPdfStorageRepository(config=private_bucket)
 	)
+	app.dependency_overrides[get_generation_job_unit_of_work] = lambda: (
+		PostgresGenerationJobUnitOfWork(session_factory=session_factory)
+	)
+	app.dependency_overrides[get_enabled_generation_kinds] = lambda: current_user.enabled_kinds
 	app.dependency_overrides[get_required_user_id] = signed_in_user
+	app.dependency_overrides[get_required_auth_user] = signed_in_auth_user
 	with TestClient(app) as client:
 		yield client
 
