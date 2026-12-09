@@ -28,6 +28,9 @@ from .suggest_figures import (
 )
 from .translate_arxiv_paper import TranslateArxivPaper
 from .upsert_topic_subscription import UpsertTopicSubscriptionUseCase
+from .get_my_uploaded_pdf import GetMyUploadedPdfUseCase, UploadedPdfWithViewUrl
+from .list_my_uploaded_pdfs import ListMyUploadedPdfsUseCase, PaginatedUploadedPdfs
+from .register_uploaded_pdf import RegisterUploadedPdfUseCase
 
 __all__ = [
 	'ArxivRedirector',
@@ -62,4 +65,9 @@ __all__ = [
 	'SuggestFiguresUseCase',
 	'TranslateArxivPaper',
 	'UpsertTopicSubscriptionUseCase',
+	'GetMyUploadedPdfUseCase',
+	'ListMyUploadedPdfsUseCase',
+	'PaginatedUploadedPdfs',
+	'RegisterUploadedPdfUseCase',
+	'UploadedPdfWithViewUrl',
 ]

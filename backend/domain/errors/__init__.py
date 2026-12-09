@@ -10,13 +10,19 @@ from domain.errors.domain_error import (
 	ArxivPaperNotFoundError,
 	ChatLimitExceededError,
 	ChatThreadNotFoundError,
+	CorruptedPdfError,
 	EmailDeliveryError,
+	EncryptedPdfError,
 	GenerationLimitExceededError,
 	InvalidStripeSignatureError,
 	LatexCompilationTimeoutError,
+	NotAPdfError,
 	PdfProcessingError,
+	PdfTooLargeError,
 	TexFileNotFoundError,
 	TranslationFailedError,
+	UploadedPdfNotFoundError,
+	UploadedPdfRejectedError,
 )
 
 __all__ = [
@@ -36,4 +42,10 @@ __all__ = [
 	'PdfProcessingError',
 	'TexFileNotFoundError',
 	'TranslationFailedError',
+	'CorruptedPdfError',
+	'EncryptedPdfError',
+	'NotAPdfError',
+	'PdfTooLargeError',
+	'UploadedPdfNotFoundError',
+	'UploadedPdfRejectedError',
 ]

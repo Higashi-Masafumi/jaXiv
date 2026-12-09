@@ -85,3 +85,47 @@ class EmailDeliveryError(DomainUnexpectedError):
 
 	def __init__(self, detail: str = ''):
 		super().__init__(f'Email delivery failed: {detail}')
+
+
+class UploadedPdfRejectedError(DomainBadRequestError):
+	"""Raised when an uploaded file cannot be registered as a source PDF.
+
+	``reason`` tells the client which rule the file broke.
+	"""
+
+	reason: str = 'rejected'
+
+	def __init__(self, detail: str = ''):
+		super().__init__(detail or f'Uploaded PDF rejected: {self.reason}')
+
+
+class NotAPdfError(UploadedPdfRejectedError):
+	"""Raised when the uploaded file is not a PDF."""
+
+	reason = 'not_pdf'
+
+
+class CorruptedPdfError(UploadedPdfRejectedError):
+	"""Raised when the uploaded PDF cannot be read."""
+
+	reason = 'corrupted'
+
+
+class EncryptedPdfError(UploadedPdfRejectedError):
+	"""Raised when the uploaded PDF needs a password to open."""
+
+	reason = 'encrypted'
+
+
+class PdfTooLargeError(UploadedPdfRejectedError):
+	"""Raised when the uploaded PDF exceeds the size limit."""
+
+	reason = 'too_large'
+
+
+class UploadedPdfNotFoundError(DomainNotFoundError):
+	"""Raised when an uploaded PDF does not exist or belongs to another user."""
+
+	def __init__(self, pdf_id: str):
+		super().__init__(f'Uploaded PDF not found: {pdf_id}')
+		self.pdf_id = pdf_id

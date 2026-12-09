@@ -71,6 +71,18 @@ export type BodyGenerateBlogFromPdfStreamApiV1BlogPdfStreamPost = {
 }
 
 /**
+ * Body_register_pdf_api_v1_pdfs_post
+ */
+export type BodyRegisterPdfApiV1PdfsPost = {
+  /**
+   * File
+   *
+   * PDF file to register
+   */
+  file: Blob | File
+}
+
+/**
  * ChatDailyCountResponse
  */
 export type ChatDailyCountResponse = {
@@ -358,6 +370,32 @@ export type PaginatedBlogPostResponseSchema = {
 }
 
 /**
+ * PaginatedUploadedPdfResponseSchema
+ */
+export type PaginatedUploadedPdfResponseSchema = {
+  /**
+   * Items
+   */
+  items: Array<UploadedPdfResponseSchema>
+  /**
+   * Total
+   */
+  total: number
+  /**
+   * Page
+   */
+  page: number
+  /**
+   * Page Size
+   */
+  page_size: number
+  /**
+   * Total Pages
+   */
+  total_pages: number
+}
+
+/**
  * RagImageItemSchema
  */
 export type RagImageItemSchema = {
@@ -544,6 +582,54 @@ export type TranslateResponseSchema = {
    * Translated Language
    */
   translated_language: string
+}
+
+/**
+ * UploadedPdfDetailResponseSchema
+ */
+export type UploadedPdfDetailResponseSchema = {
+  /**
+   * Pdf Id
+   */
+  pdf_id: string
+  /**
+   * File Name
+   */
+  file_name: string
+  /**
+   * Byte Size
+   */
+  byte_size: number
+  /**
+   * Created At
+   */
+  created_at: string
+  /**
+   * View Url
+   */
+  view_url: string
+}
+
+/**
+ * UploadedPdfResponseSchema
+ */
+export type UploadedPdfResponseSchema = {
+  /**
+   * Pdf Id
+   */
+  pdf_id: string
+  /**
+   * File Name
+   */
+  file_name: string
+  /**
+   * Byte Size
+   */
+  byte_size: number
+  /**
+   * Created At
+   */
+  created_at: string
 }
 
 /**
@@ -1291,6 +1377,107 @@ export type SendWeeklyDigestsApiV1SubscriptionsInternalSendWeeklyDigestsPostResp
 
 export type SendWeeklyDigestsApiV1SubscriptionsInternalSendWeeklyDigestsPostResponse =
   SendWeeklyDigestsApiV1SubscriptionsInternalSendWeeklyDigestsPostResponses[keyof SendWeeklyDigestsApiV1SubscriptionsInternalSendWeeklyDigestsPostResponses]
+
+export type ListMyPdfsApiV1PdfsGetData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Page
+     *
+     * Page number (1-based)
+     */
+    page?: number
+    /**
+     * Page Size
+     *
+     * Items per page
+     */
+    page_size?: number
+  }
+  url: '/api/v1/pdfs'
+}
+
+export type ListMyPdfsApiV1PdfsGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ListMyPdfsApiV1PdfsGetError =
+  ListMyPdfsApiV1PdfsGetErrors[keyof ListMyPdfsApiV1PdfsGetErrors]
+
+export type ListMyPdfsApiV1PdfsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: PaginatedUploadedPdfResponseSchema
+}
+
+export type ListMyPdfsApiV1PdfsGetResponse =
+  ListMyPdfsApiV1PdfsGetResponses[keyof ListMyPdfsApiV1PdfsGetResponses]
+
+export type RegisterPdfApiV1PdfsPostData = {
+  body: BodyRegisterPdfApiV1PdfsPost
+  path?: never
+  query?: never
+  url: '/api/v1/pdfs'
+}
+
+export type RegisterPdfApiV1PdfsPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type RegisterPdfApiV1PdfsPostError =
+  RegisterPdfApiV1PdfsPostErrors[keyof RegisterPdfApiV1PdfsPostErrors]
+
+export type RegisterPdfApiV1PdfsPostResponses = {
+  /**
+   * Successful Response
+   */
+  201: UploadedPdfResponseSchema
+}
+
+export type RegisterPdfApiV1PdfsPostResponse =
+  RegisterPdfApiV1PdfsPostResponses[keyof RegisterPdfApiV1PdfsPostResponses]
+
+export type GetMyPdfApiV1PdfsPdfIdGetData = {
+  body?: never
+  path: {
+    /**
+     * Pdf Id
+     *
+     * PdfPaperId of the uploaded PDF
+     */
+    pdf_id: string
+  }
+  query?: never
+  url: '/api/v1/pdfs/{pdf_id}'
+}
+
+export type GetMyPdfApiV1PdfsPdfIdGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type GetMyPdfApiV1PdfsPdfIdGetError =
+  GetMyPdfApiV1PdfsPdfIdGetErrors[keyof GetMyPdfApiV1PdfsPdfIdGetErrors]
+
+export type GetMyPdfApiV1PdfsPdfIdGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: UploadedPdfDetailResponseSchema
+}
+
+export type GetMyPdfApiV1PdfsPdfIdGetResponse =
+  GetMyPdfApiV1PdfsPdfIdGetResponses[keyof GetMyPdfApiV1PdfsPdfIdGetResponses]
 
 export type RootGetData = {
   body?: never

@@ -22,6 +22,7 @@ from .i_pdf_figure_extractor import IPdfFigureExtractor
 from .i_pdf_text_chunker import IPdfChunkAnalyzer
 from .i_query_embedding_gateway import IQueryEmbeddingGateway
 from .i_tex_translation_gateway import ITexTranslationGateway
+from .i_uploaded_pdf_validator import IUploadedPdfValidator
 
 __all__ = [
 	'CheckoutSession',
@@ -47,4 +48,5 @@ __all__ = [
 	'PortalSession',
 	'SubscriptionState',
 	'ToolDefinition',
+	'IUploadedPdfValidator',
 ]

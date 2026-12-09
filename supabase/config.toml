@@ -118,6 +118,12 @@ public = true
 [storage.buckets.blog-figures]
 public = true
 
+# ユーザーがアップロードした原本 PDF。非公開で、backend が発行する署名付き URL でだけ開ける
+[storage.buckets.uploaded-pdfs]
+public = false
+file_size_limit = "20MiB"
+allowed_mime_types = ["application/pdf"]
+
 # Image transformation API is available to Supabase Pro plan.
 # [storage.image_transformation]
 # enabled = true

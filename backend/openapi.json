@@ -1019,6 +1019,155 @@
         ]
       }
     },
+    "/api/v1/pdfs": {
+      "post": {
+        "summary": "Register Pdf",
+        "operationId": "register_pdf_api_v1_pdfs_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_register_pdf_api_v1_pdfs_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedPdfResponseSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List My Pdfs",
+        "operationId": "list_my_pdfs_api_v1_pdfs_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Page number (1-based)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Page number (1-based)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Items per page",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Items per page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedUploadedPdfResponseSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pdfs/{pdf_id}": {
+      "get": {
+        "summary": "Get My Pdf",
+        "operationId": "get_my_pdf_api_v1_pdfs__pdf_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pdf_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "PdfPaperId of the uploaded PDF",
+              "title": "Pdf Id"
+            },
+            "description": "PdfPaperId of the uploaded PDF"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedPdfDetailResponseSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "summary": "Root",
@@ -1152,6 +1301,21 @@
           "file"
         ],
         "title": "Body_generate_blog_from_pdf_stream_api_v1_blog_pdf_stream_post"
+      },
+      "Body_register_pdf_api_v1_pdfs_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File",
+            "description": "PDF file to register"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_register_pdf_api_v1_pdfs_post"
       },
       "ChatDailyCountResponse": {
         "properties": {
@@ -1602,6 +1766,42 @@
         ],
         "title": "PaginatedBlogPostResponseSchema"
       },
+      "PaginatedUploadedPdfResponseSchema": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UploadedPdfResponseSchema"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedUploadedPdfResponseSchema"
+      },
       "RagImageItemSchema": {
         "properties": {
           "image_url": {
@@ -1865,6 +2065,69 @@
           "translated_language"
         ],
         "title": "TranslateResponseSchema"
+      },
+      "UploadedPdfDetailResponseSchema": {
+        "properties": {
+          "pdf_id": {
+            "type": "string",
+            "title": "Pdf Id"
+          },
+          "file_name": {
+            "type": "string",
+            "title": "File Name"
+          },
+          "byte_size": {
+            "type": "integer",
+            "title": "Byte Size"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "view_url": {
+            "type": "string",
+            "title": "View Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pdf_id",
+          "file_name",
+          "byte_size",
+          "created_at",
+          "view_url"
+        ],
+        "title": "UploadedPdfDetailResponseSchema"
+      },
+      "UploadedPdfResponseSchema": {
+        "properties": {
+          "pdf_id": {
+            "type": "string",
+            "title": "Pdf Id"
+          },
+          "file_name": {
+            "type": "string",
+            "title": "File Name"
+          },
+          "byte_size": {
+            "type": "integer",
+            "title": "Byte Size"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pdf_id",
+          "file_name",
+          "byte_size",
+          "created_at"
+        ],
+        "title": "UploadedPdfResponseSchema"
       },
       "UpsertTopicSubscriptionRequest": {
         "properties": {
