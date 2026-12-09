@@ -17,6 +17,7 @@ user-invocable: true
    準備ができたら `git fetch origin && git switch -c agent/issue-$ARGUMENTS origin/main` でブランチを切る。
 2. コードを読んで計画を立て、要約を `gh issue comment $ARGUMENTS` でコメントする。
    仕様が曖昧か矛盾していれば推測で埋めず、質問をコメントして止まる。
+   Issue が実装手段（制約の書き方など）まで指定していて CLAUDE.md のコーディング規約に反する場合は、規約を優先し、その旨を計画のコメントに書く。
 3. 受け入れ条件からテストを先に書き、失敗を確認してから実装する。CLAUDE.md の規約と自動生成手順（マイグレーション、openapi、hey-openapi）に従う。
 4. 検証シナリオ（`yaml evidence` ブロック）を実際に確かめ、ID ごとの証跡を `.agent/evidence/issue-$ARGUMENTS/` に保存する。
    - `kind: screenshot` → Playwright MCP で操作して `<ID>.png`
