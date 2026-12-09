@@ -2,7 +2,7 @@ from pydantic import BaseModel
 
 from domain.entities import UploadedPdf
 from domain.errors import UploadedPdfNotFoundError
-from application.usecase.generation_view import GenerationView, to_generation_views
+from application.services import GenerationView, GenerationViewService
 from domain.repositories import (
 	IGenerationJobRepository,
 	IUploadedPdfRepository,
@@ -26,10 +26,12 @@ class GetMyUploadedPdfUseCase:
 		storage: IUploadedPdfStorageRepository,
 		uploaded_pdf_repository: IUploadedPdfRepository,
 		generation_job_repository: IGenerationJobRepository,
+		generation_view_service: GenerationViewService,
 	):
 		self._storage = storage
 		self._uploaded_pdf_repository = uploaded_pdf_repository
 		self._generation_job_repository = generation_job_repository
+		self._generation_view_service = generation_view_service
 
 	async def execute(self, pdf_id: PdfPaperId, owner_id: UserId) -> UploadedPdfWithViewUrl:
 		uploaded_pdf = await self._uploaded_pdf_repository.find_by_owner(
@@ -45,5 +47,5 @@ class GetMyUploadedPdfUseCase:
 		return UploadedPdfWithViewUrl(
 			uploaded_pdf=uploaded_pdf,
 			view_url=view_url,
-			generations=await to_generation_views(states, self._storage),
+			generations=await self._generation_view_service.to_views(states),
 		)

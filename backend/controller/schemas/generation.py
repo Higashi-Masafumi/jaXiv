@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from application.usecase import GenerationView
+from application.services import GenerationView
 from domain.repositories import GenerationState
 from domain.value_objects import GenerationKind
 

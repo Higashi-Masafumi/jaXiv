@@ -6,6 +6,7 @@ from fastapi import Depends, HTTPException, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from application.services import GenerationViewService
 from application.unit_of_works import (
 	BlogPostUnitOfWork,
 	ChatThreadUnitOfWork,
@@ -733,6 +734,12 @@ def get_list_my_uploaded_pdfs(
 	)
 
 
+def get_generation_view_service(
+	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
+) -> GenerationViewService:
+	return GenerationViewService(storage=storage)
+
+
 def get_get_my_uploaded_pdf(
 	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
 	uploaded_pdf_repository: Annotated[
@@ -741,11 +748,13 @@ def get_get_my_uploaded_pdf(
 	generation_job_repository: Annotated[
 		IGenerationJobRepository, Depends(get_generation_job_repository)
 	],
+	generation_view_service: Annotated[GenerationViewService, Depends(get_generation_view_service)],
 ) -> GetMyUploadedPdfUseCase:
 	return GetMyUploadedPdfUseCase(
 		storage=storage,
 		uploaded_pdf_repository=uploaded_pdf_repository,
 		generation_job_repository=generation_job_repository,
+		generation_view_service=generation_view_service,
 	)
 
 
@@ -765,12 +774,12 @@ def get_request_generation(
 		GenerationJobUnitOfWork, Depends(get_generation_job_unit_of_work)
 	],
 	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
-	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
+	generation_view_service: Annotated[GenerationViewService, Depends(get_generation_view_service)],
 	enabled_kinds: Annotated[frozenset[GenerationKind], Depends(get_enabled_generation_kinds)],
 ) -> RequestGenerationUseCase:
 	return RequestGenerationUseCase(
 		generation_job_unit_of_work=generation_job_unit_of_work,
 		usage_repository=usage_repository,
-		storage=storage,
+		generation_view_service=generation_view_service,
 		enabled_kinds=enabled_kinds,
 	)

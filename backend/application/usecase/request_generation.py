@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from application.unit_of_works import GenerationJobUnitOfWork
-from application.usecase.generation_view import GenerationView, to_generation_views
+from application.services import GenerationView, GenerationViewService
 from domain.entities import AuthUser, GenerationJob
 from domain.errors import (
 	GenerationKindDisabledError,
@@ -9,7 +9,7 @@ from domain.errors import (
 	UploadedPdfNotFoundError,
 )
 from domain.gateways import GenerationMessage
-from domain.repositories import IUploadedPdfStorageRepository, IUsageRepository
+from domain.repositories import IUsageRepository
 from domain.value_objects import GenerationKind, LanguageCode, PdfPaperId
 
 
@@ -24,12 +24,12 @@ class RequestGenerationUseCase:
 		self,
 		generation_job_unit_of_work: GenerationJobUnitOfWork,
 		usage_repository: IUsageRepository,
-		storage: IUploadedPdfStorageRepository,
+		generation_view_service: GenerationViewService,
 		enabled_kinds: frozenset[GenerationKind],
 	):
 		self._generation_job_unit_of_work = generation_job_unit_of_work
 		self._usage_repository = usage_repository
-		self._storage = storage
+		self._generation_view_service = generation_view_service
 		self._enabled_kinds = enabled_kinds
 
 	async def execute(
@@ -50,7 +50,7 @@ class RequestGenerationUseCase:
 			if latest is not None and not GenerationJob.should_request_new(
 				latest.job, retry_failed
 			):
-				(view,) = await to_generation_views([latest], self._storage)
+				(view,) = await self._generation_view_service.to_views([latest])
 				return view
 
 			limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
@@ -67,7 +67,7 @@ class RequestGenerationUseCase:
 			state = await uow.generation_job_repository.add_unless_active(requested)
 			# A concurrent request got there first: share its job, which sent the message.
 			if state.job.id != requested.id:
-				(view,) = await to_generation_views([state], self._storage)
+				(view,) = await self._generation_view_service.to_views([state])
 				return view
 
 			msg_id = await uow.generation_queue.send(
