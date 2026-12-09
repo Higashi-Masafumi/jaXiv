@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from enum import Enum
 
 from sqlalchemy import (
 	BigInteger,
@@ -18,6 +19,13 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlmodel import ARRAY, Column, Field, SQLModel, String
+
+from domain.value_objects import (
+	DocumentSourceType,
+	DocumentVisibility,
+	GenerationJobStatus,
+	GenerationKind,
+)
 
 
 class ArxivPaperMetadataWithTranslatedUrlModel(SQLModel, table=True):
@@ -171,6 +179,12 @@ class DigestDeliveryLogModel(SQLModel, table=True):
 	sent_at: datetime = Field(sa_column=Column(DateTime(timezone=True)))
 
 
+def _enum_check(column: str, enum_class: type[Enum], table: str) -> CheckConstraint:
+	"""Allow only the domain Enum's values in a text column; the Enum stays the single source."""
+	allowed = ', '.join(f"'{member.value}'" for member in enum_class)
+	return CheckConstraint(f'{column} IN ({allowed})', name=f'ck_{table}_{column}')
+
+
 class DocumentModel(SQLModel, table=True):
 	"""Source of a paper: an arXiv paper shared by every user, or a PDF uploaded by its owner.
 
@@ -179,21 +193,18 @@ class DocumentModel(SQLModel, table=True):
 
 	__tablename__ = 'documents'  # type: ignore[assignment]
 	__table_args__ = (
-		CheckConstraint("source_type IN ('arxiv', 'upload')", name='ck_documents_source_type'),
-		CheckConstraint(
-			"visibility IN ('private', 'link', 'public')", name='ck_documents_visibility'
-		),
+		_enum_check('source_type', DocumentSourceType, 'documents'),
+		_enum_check('visibility', DocumentVisibility, 'documents'),
+		# Which columns a row needs depends on where the document comes from.
 		CheckConstraint(
 			"source_type <> 'arxiv' OR ("
-			"public_id ~ '^[0-9]{4}\\.[0-9]{4,5}(v[0-9]+)?$'"
-			' AND owner_id IS NULL AND object_key IS NULL AND file_name IS NULL'
+			'owner_id IS NULL AND object_key IS NULL AND file_name IS NULL'
 			" AND byte_size IS NULL AND visibility = 'public')",
 			name='ck_documents_arxiv_shape',
 		),
 		CheckConstraint(
 			"source_type <> 'upload' OR ("
-			"public_id ~ '^pdf-[0-9a-f]{32}$'"
-			' AND owner_id IS NOT NULL AND object_key IS NOT NULL AND file_name IS NOT NULL'
+			'owner_id IS NOT NULL AND object_key IS NOT NULL AND file_name IS NOT NULL'
 			' AND byte_size > 0)',
 			name='ck_documents_upload_shape',
 		),
@@ -205,18 +216,16 @@ class DocumentModel(SQLModel, table=True):
 		sa_column=Column(Text, nullable=False, unique=True),
 		description='BlogPaperId: arXiv ID or pdf-<uuid7 hex>',
 	)
-	source_type: str = Field(
-		sa_column=Column(Text, nullable=False), description="'arxiv' or 'upload'"
-	)
+	source_type: str = Field(sa_column=Column(Text, nullable=False), description='DocumentSourceType')
 	owner_id: uuid.UUID | None = Field(
 		sa_column=Column(PG_UUID(as_uuid=True), nullable=True, index=True),
 		default=None,
 		description='Owner of an upload (Supabase auth.users.id); NULL for arXiv',
 	)
 	visibility: str = Field(
-		sa_column=Column(Text, nullable=False, server_default='private'),
-		default='private',
-		description="'private', 'link' or 'public' (arXiv is always public)",
+		sa_column=Column(Text, nullable=False, server_default=DocumentVisibility.PRIVATE.value),
+		default=DocumentVisibility.PRIVATE.value,
+		description='DocumentVisibility (arXiv is always public)',
 	)
 	title: str = Field(sa_column=Column(Text, nullable=False, server_default=''), default='')
 	authors: list[str] = Field(
@@ -258,14 +267,8 @@ class GenerationJobModel(SQLModel, table=True):
 
 	__tablename__ = 'generation_jobs'  # type: ignore[assignment]
 	__table_args__ = (
-		CheckConstraint("kind IN ('blog', 'translation')", name='ck_generation_jobs_kind'),
-		CheckConstraint(
-			"status IN ('queued', 'running', 'succeeded', 'failed')",
-			name='ck_generation_jobs_status',
-		),
-		CheckConstraint("language <> ''", name='ck_generation_jobs_language_not_empty'),
-		CheckConstraint('progress BETWEEN 0 AND 100', name='ck_generation_jobs_progress_range'),
-		CheckConstraint('attempt >= 0', name='ck_generation_jobs_attempt_non_negative'),
+		_enum_check('kind', GenerationKind, 'generation_jobs'),
+		_enum_check('status', GenerationJobStatus, 'generation_jobs'),
 		CheckConstraint(
 			"(status = 'queued' AND started_at IS NULL AND finished_at IS NULL)"
 			" OR (status = 'running' AND started_at IS NOT NULL AND finished_at IS NULL)"
@@ -298,16 +301,16 @@ class GenerationJobModel(SQLModel, table=True):
 			nullable=False,
 		)
 	)
-	kind: str = Field(sa_column=Column(Text, nullable=False), description="'blog' or 'translation'")
+	kind: str = Field(sa_column=Column(Text, nullable=False), description='GenerationKind')
 	language: str = Field(sa_column=Column(Text, nullable=False, server_default='ja'), default='ja')
 	requested_by: uuid.UUID = Field(
 		sa_column=Column(PG_UUID(as_uuid=True), nullable=False),
 		description='Requesting user (Supabase auth.users.id); basis of usage counting',
 	)
 	status: str = Field(
-		sa_column=Column(Text, nullable=False, server_default='queued'),
-		default='queued',
-		description="'queued', 'running', 'succeeded' or 'failed'",
+		sa_column=Column(Text, nullable=False, server_default=GenerationJobStatus.QUEUED.value),
+		default=GenerationJobStatus.QUEUED.value,
+		description='GenerationJobStatus',
 	)
 	progress: int = Field(
 		sa_column=Column(SmallInteger, nullable=False, server_default='0'),
@@ -345,7 +348,6 @@ class BlogPostModel(SQLModel, table=True):
 	__tablename__ = 'blog_posts'  # type: ignore[assignment]
 	__table_args__ = (
 		UniqueConstraint('document_id', 'language', name='uq_blog_posts_document_language'),
-		CheckConstraint("language <> ''", name='ck_blog_posts_language_not_empty'),
 	)
 
 	id: uuid.UUID = Field(sa_column=Column(PG_UUID(as_uuid=True), primary_key=True))
@@ -378,9 +380,6 @@ class TranslatedDocumentModel(SQLModel, table=True):
 	"""Current translated PDF of a document in one language (server-only table)."""
 
 	__tablename__ = 'translated_documents'  # type: ignore[assignment]
-	__table_args__ = (
-		CheckConstraint("language <> ''", name='ck_translated_documents_language_not_empty'),
-	)
 
 	document_id: uuid.UUID = Field(
 		sa_column=Column(

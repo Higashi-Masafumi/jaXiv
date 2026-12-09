@@ -197,11 +197,6 @@ def test_valid_arxiv_and_upload_documents_are_accepted(head_db: PgConnection) ->
 			id='arxiv-with-file',
 		),
 		pytest.param(
-			'public_id, source_type, visibility',
-			"'pdf-00000000000000000000000000000000', 'arxiv', 'public'",
-			id='arxiv-with-pdf-id',
-		),
-		pytest.param(
 			'public_id, source_type, object_key, file_name, byte_size',
 			"'pdf-00000000000000000000000000000000', 'upload', 'k', 'a.pdf', 1",
 			id='upload-without-owner',
@@ -215,11 +210,6 @@ def test_valid_arxiv_and_upload_documents_are_accepted(head_db: PgConnection) ->
 			'public_id, source_type, owner_id, object_key, file_name, byte_size',
 			"'pdf-00000000000000000000000000000000', 'upload', gen_random_uuid(), 'k', 'a.pdf', 0",
 			id='upload-empty-file',
-		),
-		pytest.param(
-			'public_id, source_type, owner_id, object_key, file_name, byte_size',
-			f"'{ARXIV_PUBLIC_ID}', 'upload', gen_random_uuid(), 'k', 'a.pdf', 1",
-			id='upload-with-arxiv-id',
 		),
 		pytest.param(
 			'public_id, source_type, owner_id, object_key, file_name, byte_size, visibility',
@@ -283,10 +273,7 @@ def test_other_kind_language_and_finished_history_are_kept(head_db: PgConnection
 			id='failed-without-error',
 		),
 		pytest.param({'status': "'cancelled'"}, id='unknown-status'),
-		pytest.param({'progress': '101'}, id='progress-over-100'),
-		pytest.param({'attempt': '-1'}, id='negative-attempt'),
 		pytest.param({'kind': "'summary'"}, id='unknown-kind'),
-		pytest.param({'language': "''"}, id='empty-language'),
 	],
 )
 def test_invalid_job_state_is_rejected(head_db: PgConnection, overrides: dict[str, str]) -> None:

@@ -1,8 +1,8 @@
 """add documents generation jobs and outputs
 
-Revision ID: a4d222b6b0f3
+Revision ID: d1de354bc9e5
 Revises: 78cc8be73d74
-Create Date: 2026-12-09 12:50:49.871126
+Create Date: 2026-12-10 00:11:16.716054
 
 """
 
@@ -12,7 +12,7 @@ from alembic import op
 import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
-revision: str = 'a4d222b6b0f3'
+revision: str = 'd1de354bc9e5'
 down_revision: Union[str, Sequence[str], None] = '78cc8be73d74'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -53,11 +53,11 @@ def upgrade() -> None:
 			nullable=False,
 		),
 		sa.CheckConstraint(
-			"source_type <> 'arxiv' OR (public_id ~ '^[0-9]{4}\\.[0-9]{4,5}(v[0-9]+)?$' AND owner_id IS NULL AND object_key IS NULL AND file_name IS NULL AND byte_size IS NULL AND visibility = 'public')",
+			"source_type <> 'arxiv' OR (owner_id IS NULL AND object_key IS NULL AND file_name IS NULL AND byte_size IS NULL AND visibility = 'public')",
 			name='ck_documents_arxiv_shape',
 		),
 		sa.CheckConstraint(
-			"source_type <> 'upload' OR (public_id ~ '^pdf-[0-9a-f]{32}$' AND owner_id IS NOT NULL AND object_key IS NOT NULL AND file_name IS NOT NULL AND byte_size > 0)",
+			"source_type <> 'upload' OR (owner_id IS NOT NULL AND object_key IS NOT NULL AND file_name IS NOT NULL AND byte_size > 0)",
 			name='ck_documents_upload_shape',
 		),
 		sa.CheckConstraint("source_type IN ('arxiv', 'upload')", name='ck_documents_source_type'),
@@ -101,7 +101,6 @@ def upgrade() -> None:
 			name='ck_generation_jobs_status_timestamps',
 		),
 		sa.CheckConstraint("kind IN ('blog', 'translation')", name='ck_generation_jobs_kind'),
-		sa.CheckConstraint("language <> ''", name='ck_generation_jobs_language_not_empty'),
 		sa.CheckConstraint(
 			"status <> 'failed' OR error_message IS NOT NULL",
 			name='ck_generation_jobs_failed_has_error',
@@ -110,8 +109,6 @@ def upgrade() -> None:
 			"status IN ('queued', 'running', 'succeeded', 'failed')",
 			name='ck_generation_jobs_status',
 		),
-		sa.CheckConstraint('attempt >= 0', name='ck_generation_jobs_attempt_non_negative'),
-		sa.CheckConstraint('progress BETWEEN 0 AND 100', name='ck_generation_jobs_progress_range'),
 		sa.ForeignKeyConstraint(['document_id'], ['documents.id'], ondelete='CASCADE'),
 		sa.PrimaryKeyConstraint('id'),
 	)
@@ -153,7 +150,6 @@ def upgrade() -> None:
 			server_default=sa.text('now()'),
 			nullable=False,
 		),
-		sa.CheckConstraint("language <> ''", name='ck_blog_posts_language_not_empty'),
 		sa.ForeignKeyConstraint(['document_id'], ['documents.id'], ondelete='CASCADE'),
 		sa.ForeignKeyConstraint(['job_id'], ['generation_jobs.id'], ondelete='CASCADE'),
 		sa.PrimaryKeyConstraint('id'),
@@ -171,7 +167,6 @@ def upgrade() -> None:
 			server_default=sa.text('now()'),
 			nullable=False,
 		),
-		sa.CheckConstraint("language <> ''", name='ck_translated_documents_language_not_empty'),
 		sa.ForeignKeyConstraint(['document_id'], ['documents.id'], ondelete='CASCADE'),
 		sa.ForeignKeyConstraint(['job_id'], ['generation_jobs.id'], ondelete='CASCADE'),
 		sa.PrimaryKeyConstraint('document_id', 'language'),
