@@ -1,9 +1,14 @@
 from application.unit_of_works import GenerationJobUnitOfWork
 from domain.gateways import IGenerationQueue
-from domain.repositories import IGenerationJobRepository, IUploadedPdfRepository
+from domain.repositories import (
+	IGenerationJobRepository,
+	IGenerationOutputRepository,
+	IUploadedPdfRepository,
+)
 from infrastructure.generation import PgmqGenerationQueue
 from infrastructure.postgres.repositories import (
 	PostgresGenerationJobRepository,
+	PostgresGenerationOutputRepository,
 	PostgresUploadedPdfRepository,
 )
 
@@ -22,3 +27,7 @@ class PostgresGenerationJobUnitOfWork(SqlAlchemyUnitOfWorkBase, GenerationJobUni
 	@property
 	def generation_queue(self) -> IGenerationQueue:
 		return PgmqGenerationQueue(session=self._session)
+
+	@property
+	def generation_output_repository(self) -> IGenerationOutputRepository:
+		return PostgresGenerationOutputRepository(session=self._session)

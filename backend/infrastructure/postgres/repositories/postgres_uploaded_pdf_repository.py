@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -54,6 +56,15 @@ class PostgresUploadedPdfRepository(IUploadedPdfRepository):
 			)
 		)
 		await self._session.flush()
+
+	async def find_by_id(self, document_id: uuid.UUID) -> UploadedPdf | None:
+		stmt = select(DocumentModel).where(
+			col(DocumentModel.id) == document_id,
+			col(DocumentModel.source_type) == DocumentSourceType.UPLOAD.value,
+		)
+		result = await self._session.execute(stmt)
+		row = result.scalars().one_or_none()
+		return self._to_entity(row) if row is not None else None
 
 	async def find_by_owner(self, pdf_id: PdfPaperId, owner_id: UserId) -> UploadedPdf | None:
 		stmt = self._owned_by(owner_id).where(col(DocumentModel.public_id) == str(pdf_id))

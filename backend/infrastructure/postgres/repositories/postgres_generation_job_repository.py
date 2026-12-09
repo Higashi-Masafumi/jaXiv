@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import and_, func, select, text, update
+from sqlalchemy import and_, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -150,3 +150,76 @@ class PostgresGenerationJobRepository(IGenerationJobRepository):
 			)
 		)
 		return result.scalar_one()
+
+	def _owned_running(self, job_id: uuid.UUID, attempt: int):
+		"""Rows the given attempt may still change: its own job while it is running."""
+		return (
+			col(GenerationJobModel.id) == job_id,
+			col(GenerationJobModel.attempt) == attempt,
+			col(GenerationJobModel.status) == GenerationJobStatus.RUNNING.value,
+		)
+
+	async def _update_owned(self, job_id: uuid.UUID, attempt: int, **values: object) -> bool:
+		result = await self._session.execute(
+			update(GenerationJobModel)
+			.where(*self._owned_running(job_id, attempt))
+			.values(**values)
+			.returning(col(GenerationJobModel.id))
+		)
+		return result.scalar_one_or_none() is not None
+
+	async def find_by_id(self, job_id: uuid.UUID) -> GenerationJob | None:
+		result = await self._session.execute(
+			select(GenerationJobModel).where(col(GenerationJobModel.id) == job_id)
+		)
+		row = result.scalars().one_or_none()
+		return self._to_job(row) if row is not None else None
+
+	async def claim(self, job_id: uuid.UUID, attempt: int) -> GenerationJob | None:
+		result = await self._session.execute(
+			update(GenerationJobModel)
+			.where(
+				col(GenerationJobModel.id) == job_id,
+				col(GenerationJobModel.status).in_(
+					[GenerationJobStatus.QUEUED.value, GenerationJobStatus.RUNNING.value]
+				),
+				# A later delivery takes over; an earlier or repeated one never does.
+				col(GenerationJobModel.attempt) < attempt,
+			)
+			.values(
+				status=GenerationJobStatus.RUNNING.value,
+				attempt=attempt,
+				started_at=func.coalesce(col(GenerationJobModel.started_at), func.now()),
+			)
+			.returning(GenerationJobModel)
+		)
+		row = result.scalars().one_or_none()
+		return self._to_job(row) if row is not None else None
+
+	async def is_current_attempt(self, job_id: uuid.UUID, attempt: int) -> bool:
+		result = await self._session.execute(
+			select(exists().where(*self._owned_running(job_id, attempt)))
+		)
+		return result.scalar_one()
+
+	async def update_progress(self, job_id: uuid.UUID, attempt: int, progress: int) -> bool:
+		return await self._update_owned(job_id, attempt, progress=progress)
+
+	async def complete(self, job_id: uuid.UUID, attempt: int) -> bool:
+		return await self._update_owned(
+			job_id,
+			attempt,
+			status=GenerationJobStatus.SUCCEEDED.value,
+			progress=GenerationJob.MAX_PROGRESS,
+			finished_at=func.now(),
+		)
+
+	async def fail(self, job_id: uuid.UUID, attempt: int, code: str, user_message: str) -> bool:
+		return await self._update_owned(
+			job_id,
+			attempt,
+			status=GenerationJobStatus.FAILED.value,
+			error_code=code,
+			error_message=user_message,
+			finished_at=func.now(),
+		)

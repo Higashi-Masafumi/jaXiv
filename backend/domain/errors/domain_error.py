@@ -138,3 +138,29 @@ class GenerationKindDisabledError(DomainError):
 	def __init__(self, kind: str):
 		super().__init__(f'Generation kind is not available: {kind}')
 		self.kind = kind
+
+
+class GenerationFailedError(DomainError):
+	"""A generation attempt failed; ``code`` classifies it and ``user_message`` explains it."""
+
+	def __init__(self, code: str, user_message: str):
+		super().__init__(f'Generation failed ({code}): {user_message}')
+		self.code = code
+		self.user_message = user_message
+
+
+class RetryableGenerationError(GenerationFailedError):
+	"""A transient failure: the same generation may succeed on another attempt."""
+
+
+class PermanentGenerationError(GenerationFailedError):
+	"""A failure another attempt cannot fix, such as unusable input."""
+
+
+class GenerationAttemptSupersededError(DomainError):
+	"""Raised to stop an attempt that a newer delivery of the same generation took over."""
+
+	def __init__(self, generation_id: str, attempt: int):
+		super().__init__(f'Attempt {attempt} of generation {generation_id} was superseded')
+		self.generation_id = generation_id
+		self.attempt = attempt

@@ -17,6 +17,21 @@ class GenerationConfig(BaseSettings):
 		),
 	)
 
+	worker_visibility_timeout_seconds: int = Field(
+		default=300,
+		description='How long a delivered message stays hidden before another worker may take it',
+	)
+	worker_heartbeat_interval_seconds: int = Field(
+		default=60,
+		description='How often a running attempt extends its visibility timeout',
+	)
+	worker_retry_delay_seconds: int = Field(
+		default=30, description='Delay before a transient failure is delivered again'
+	)
+	worker_poll_interval_seconds: float = Field(
+		default=2.0, description='Wait between polls when the queue is empty'
+	)
+
 
 @lru_cache
 def get_generation_config() -> GenerationConfig:

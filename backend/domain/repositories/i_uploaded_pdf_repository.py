@@ -1,3 +1,4 @@
+import uuid
 from abc import ABC, abstractmethod
 
 from domain.entities.uploaded_pdf import UploadedPdf
@@ -10,6 +11,11 @@ class IUploadedPdfRepository(ABC):
 
 	@abstractmethod
 	async def add(self, uploaded_pdf: UploadedPdf) -> None: ...
+
+	@abstractmethod
+	async def find_by_id(self, document_id: uuid.UUID) -> UploadedPdf | None:
+		"""Find by document ID, for server-side work that already knows the owner."""
+		...
 
 	@abstractmethod
 	async def find_by_owner(self, pdf_id: PdfPaperId, owner_id: UserId) -> UploadedPdf | None:

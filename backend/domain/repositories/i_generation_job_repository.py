@@ -49,3 +49,35 @@ class IGenerationJobRepository(ABC):
 
 	@abstractmethod
 	async def count_requested_since(self, user_id: UserId, since: datetime) -> int: ...
+
+	@abstractmethod
+	async def find_by_id(self, job_id: uuid.UUID) -> GenerationJob | None: ...
+
+	@abstractmethod
+	async def claim(self, job_id: uuid.UUID, attempt: int) -> GenerationJob | None:
+		"""Make ``attempt`` the owner of a waiting or running job and mark it running.
+
+		Returns ``None`` when the job is finished, unknown, or already owned by this or a later
+		attempt.
+		"""
+		...
+
+	@abstractmethod
+	async def is_current_attempt(self, job_id: uuid.UUID, attempt: int) -> bool:
+		"""Whether ``attempt`` still owns the running job."""
+		...
+
+	@abstractmethod
+	async def update_progress(self, job_id: uuid.UUID, attempt: int, progress: int) -> bool:
+		"""Record progress if ``attempt`` still owns the running job; ``False`` otherwise."""
+		...
+
+	@abstractmethod
+	async def complete(self, job_id: uuid.UUID, attempt: int) -> bool:
+		"""Mark the job succeeded if ``attempt`` still owns it; ``False`` otherwise."""
+		...
+
+	@abstractmethod
+	async def fail(self, job_id: uuid.UUID, attempt: int, code: str, user_message: str) -> bool:
+		"""Mark the job failed with its reason if ``attempt`` still owns it; ``False`` otherwise."""
+		...

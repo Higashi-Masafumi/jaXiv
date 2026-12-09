@@ -1,5 +1,30 @@
 name: jaxiv
 
+# api と worker で共有する backend の環境変数
+x-backend-environment: &backend-environment
+  # Supabase ローカル環境（DB / Auth、ホスト側で `supabase start` したもの）へ接続
+  POSTGRES_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
+  JWKS_URL: http://host.docker.internal:54321/auth/v1/.well-known/jwks.json
+  # ローカル開発では Supabase Storage の S3 互換エンドポイントを使う（キーは Supabase CLI のローカル固定値）。
+  # 本番環境は Render 側で Cloudflare R2 を設定する。
+  S3_ENDPOINT_URL: http://host.docker.internal:54321/storage/v1/s3
+  S3_ACCESS_KEY_ID: 625729a08b95bf1b7ff351a663f3a23c
+  S3_SECRET_ACCESS_KEY: 850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907
+  S3_REGION: local
+  # 署名付き URL はブラウザが開くので、ホスト側から届くエンドポイントで署名する。
+  S3_PRESIGN_ENDPOINT_URL: http://localhost:54321/storage/v1/s3
+  TRANSLATED_ARXIV_BUCKET_NAME: translated-arxiv-bucket
+  BLOG_FIGURES_BUCKET_NAME: blog-figures
+  UPLOADED_PDFS_BUCKET_NAME: uploaded-pdfs
+  # API が返す URL はブラウザからアクセスするため、Docker 内部名ではなくホスト側 URL を使う。
+  TRANSLATED_ARXIV_PUBLIC_BASE_URL: http://localhost:54321/storage/v1/object/public/translated-arxiv-bucket
+  BLOG_FIGURES_PUBLIC_BASE_URL: http://localhost:54321/storage/v1/object/public/blog-figures
+  LAYOUT_ANALYSIS_URL: http://pdf-analysis:7860
+  TEX_TRANSLATION_URL: http://tex-translation:8100
+  OUTPUT_DIR: /app/output
+  QDRANT_URL: http://qdrant:6333
+  # API キー等、上で固定していない値は env_file(./backend/.env) から注入する。
+
 services:
   pdf-analysis:
     container_name: pdf-analysis
@@ -92,29 +117,7 @@ services:
     # Linux で host.docker.internal を解決するために host-gateway を明示
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    environment:
-      # Supabase ローカル環境（DB / Auth、ホスト側で `supabase start` したもの）へ接続
-      POSTGRES_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
-      JWKS_URL: http://host.docker.internal:54321/auth/v1/.well-known/jwks.json
-      # ローカル開発では Supabase Storage の S3 互換エンドポイントを使う（キーは Supabase CLI のローカル固定値）。
-      # 本番環境は Render 側で Cloudflare R2 を設定する。
-      S3_ENDPOINT_URL: http://host.docker.internal:54321/storage/v1/s3
-      S3_ACCESS_KEY_ID: 625729a08b95bf1b7ff351a663f3a23c
-      S3_SECRET_ACCESS_KEY: 850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907
-      S3_REGION: local
-      # 署名付き URL はブラウザが開くので、ホスト側から届くエンドポイントで署名する。
-      S3_PRESIGN_ENDPOINT_URL: http://localhost:54321/storage/v1/s3
-      TRANSLATED_ARXIV_BUCKET_NAME: translated-arxiv-bucket
-      BLOG_FIGURES_BUCKET_NAME: blog-figures
-      UPLOADED_PDFS_BUCKET_NAME: uploaded-pdfs
-      # API が返す URL はブラウザからアクセスするため、Docker 内部名ではなくホスト側 URL を使う。
-      TRANSLATED_ARXIV_PUBLIC_BASE_URL: http://localhost:54321/storage/v1/object/public/translated-arxiv-bucket
-      BLOG_FIGURES_PUBLIC_BASE_URL: http://localhost:54321/storage/v1/object/public/blog-figures
-      LAYOUT_ANALYSIS_URL: http://pdf-analysis:7860
-      TEX_TRANSLATION_URL: http://tex-translation:8100
-      OUTPUT_DIR: /app/output
-      QDRANT_URL: http://qdrant:6333
-      # API キー等、上で固定していない値は env_file(./backend/.env) から注入する。
+    environment: *backend-environment
     volumes:
       - api-venv:/app/.venv
       - ./backend/output:/app/output
@@ -144,6 +147,49 @@ services:
         - action: rebuild
           path: ./backend/uv.lock
 
+  # 生成ワーカー（python -m worker）。API とは別プロセスで PGMQ の generation キューを処理する
+  worker:
+    container_name: jaxiv-worker
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.render
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      api:
+        # マイグレーションは api の起動時に流す
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment: *backend-environment
+    volumes:
+      - worker-venv:/app/.venv
+      - ./backend/output:/app/output
+    env_file:
+      - ./backend/.env
+    command: >
+      sh -c "uv sync &&
+             uv run python -m worker"
+    networks:
+      - jaxiv
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./backend
+          target: /app
+          ignore:
+            - .venv/
+            - __pycache__/
+            - .git/
+            - .pytest_cache/
+            - output/
+            - pyproject.toml
+            - uv.lock
+        - action: rebuild
+          path: ./backend/pyproject.toml
+        - action: rebuild
+          path: ./backend/uv.lock
+
   qdrant:
     container_name: jaxiv-qdrant
     image: qdrant/qdrant:latest
@@ -157,6 +203,7 @@ services:
 
 volumes:
   api-venv:
+  worker-venv:
   pdf-analysis-venv:
   tex-translation-venv:
   qdrant-data:

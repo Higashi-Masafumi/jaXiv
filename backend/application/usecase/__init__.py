@@ -32,6 +32,7 @@ from .get_my_uploaded_pdf import GetMyUploadedPdfUseCase, UploadedPdfWithViewUrl
 from .list_my_uploaded_pdfs import ListMyUploadedPdfsUseCase, PaginatedUploadedPdfs
 from .register_uploaded_pdf import RegisterUploadedPdfUseCase
 from .request_generation import RequestGenerationUseCase
+from .process_generation_message import ProcessGenerationMessageUseCase
 
 __all__ = [
 	'ArxivRedirector',
@@ -72,4 +73,5 @@ __all__ = [
 	'RegisterUploadedPdfUseCase',
 	'UploadedPdfWithViewUrl',
 	'RequestGenerationUseCase',
+	'ProcessGenerationMessageUseCase',
 ]

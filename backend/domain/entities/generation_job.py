@@ -35,6 +35,8 @@ class GenerationJob(BaseModel):
 	"""
 
 	MAX_PROGRESS: ClassVar[int] = 100
+	# Deliveries a generation may use, the first one included, before it fails for good.
+	MAX_ATTEMPTS: ClassVar[int] = 3
 
 	model_config = ConfigDict(frozen=False)
 
@@ -96,3 +98,7 @@ class GenerationJob(BaseModel):
 	@property
 	def is_in_progress(self) -> bool:
 		return self.status in (GenerationJobStatus.QUEUED, GenerationJobStatus.RUNNING)
+
+	@property
+	def is_finished(self) -> bool:
+		return self.status in (GenerationJobStatus.SUCCEEDED, GenerationJobStatus.FAILED)
