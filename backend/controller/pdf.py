@@ -29,10 +29,6 @@ from libs import DOWNLOAD_CHUNK_SIZE
 router = APIRouter(prefix='/api/v1/pdfs')
 
 
-# Spool name of the upload, and the display name when the client sends none.
-DEFAULT_FILE_NAME = 'upload.pdf'
-
-
 @router.post('', status_code=201, response_model=UploadedPdfResponseSchema)
 async def register_pdf(
 	file: Annotated[UploadFile, File(description='PDF file to register')],
@@ -42,7 +38,7 @@ async def register_pdf(
 	],
 ) -> UploadedPdfResponseSchema:
 	with tempfile.TemporaryDirectory() as tmp_dir:
-		file_path = Path(tmp_dir) / DEFAULT_FILE_NAME
+		file_path = Path(tmp_dir) / UploadedPdf.DEFAULT_FILE_NAME
 		byte_size = 0
 		with file_path.open('wb') as dest:
 			# Stop one chunk past the limit: the size check only needs to know it was exceeded.
@@ -53,7 +49,7 @@ async def register_pdf(
 				byte_size += len(chunk)
 		uploaded_pdf = await register_uploaded_pdf.execute(
 			owner_id=UserId(user_id),
-			file_name=file.filename or DEFAULT_FILE_NAME,
+			file_name=file.filename or UploadedPdf.DEFAULT_FILE_NAME,
 			file_path=file_path,
 			byte_size=byte_size,
 		)

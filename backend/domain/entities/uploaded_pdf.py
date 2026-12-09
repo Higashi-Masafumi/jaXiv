@@ -19,6 +19,8 @@ class UploadedPdf(BaseModel):
 
 	MAX_BYTES: ClassVar[int] = 20 * 1024 * 1024
 	VIEW_URL_TTL: ClassVar[timedelta] = timedelta(minutes=10)
+	# Display name when the client sends none.
+	DEFAULT_FILE_NAME: ClassVar[str] = 'upload.pdf'
 
 	model_config = ConfigDict(frozen=True)
 
