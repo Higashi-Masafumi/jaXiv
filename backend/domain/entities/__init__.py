@@ -12,6 +12,11 @@ from .blog_stream import (
 	TypedBlogChunk,
 )
 from .document_chunk import DocumentChunk, DocumentFigureChunk, DocumentTextChunk
+from .generation_job import (
+	GenerationJob,
+	InvalidGenerationAttemptError,
+	InvalidGenerationProgressError,
+)
 from .figure import ExtractedFigure, FigureWithEmbedding, UploadedFigure
 from .pdf_paper import PdfPaperMetadata
 from .text_chunk import TextChunkWithEmbedding
@@ -28,6 +33,9 @@ __all__ = [
 	'DocumentFigureChunk',
 	'DocumentTextChunk',
 	'ErrorBlogChunk',
+	'GenerationJob',
+	'InvalidGenerationAttemptError',
+	'InvalidGenerationProgressError',
 	'ExtractedFigure',
 	'FigureWithEmbedding',
 	'IntermediateBlogChunk',
