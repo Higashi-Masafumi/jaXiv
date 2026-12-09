@@ -1137,11 +1137,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "description": "PdfPaperId of the uploaded PDF",
-              "title": "Pdf Id"
-            },
-            "description": "PdfPaperId of the uploaded PDF"
+              "$ref": "#/components/schemas/PdfPaperId"
+            }
           }
         ],
         "responses": {
@@ -1801,6 +1798,11 @@
           "total_pages"
         ],
         "title": "PaginatedUploadedPdfResponseSchema"
+      },
+      "PdfPaperId": {
+        "type": "string",
+        "title": "PdfPaperId",
+        "description": "Value Object representing a paper ID for an uploaded PDF.\n\nFormat: ``pdf-<UUID7 hex (32 chars)>``\nUUID7 is time-ordered so IDs sort chronologically."
       },
       "RagImageItemSchema": {
         "properties": {

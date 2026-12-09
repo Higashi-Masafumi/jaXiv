@@ -126,11 +126,12 @@ def test_other_user_cannot_see_or_open_pdf(pdf_api: TestClient, current_user: Cu
 	assert pdf_api.get('/api/v1/pdfs').json()['items'] == []
 
 
-@pytest.mark.parametrize(
-	'pdf_id', ['pdf-00000000000000000000000000000000', 'not-a-pdf-id'], ids=['unknown', 'malformed']
-)
-def test_unknown_pdf_is_404(pdf_api: TestClient, pdf_id: str) -> None:
-	assert pdf_api.get(f'/api/v1/pdfs/{pdf_id}').status_code == 404
+def test_unknown_pdf_is_404(pdf_api: TestClient) -> None:
+	assert pdf_api.get('/api/v1/pdfs/pdf-00000000000000000000000000000000').status_code == 404
+
+
+def test_malformed_pdf_id_is_400(pdf_api: TestClient) -> None:
+	assert pdf_api.get('/api/v1/pdfs/not-a-pdf-id').status_code == 400
 
 
 @pytest.mark.parametrize(

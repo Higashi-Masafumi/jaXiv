@@ -6,7 +6,7 @@ so the developer's own ``postgres`` database is never touched.
 
 import asyncio
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 
 import psycopg2
@@ -17,7 +17,7 @@ from psycopg2.extensions import connection as PgConnection
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from uuid6 import uuid7
 
@@ -27,7 +27,7 @@ from infrastructure.dependencies import (
 	get_uploaded_pdf_storage_repository,
 	get_uploaded_pdf_unit_of_work,
 )
-from infrastructure.postgres import PostgresUploadedPdfUnitOfWork
+from infrastructure.postgres import PostgresUploadedPdfUnitOfWork, get_async_session
 from infrastructure.s3 import S3UploadedPdfStorageRepository
 from infrastructure.s3.client import S3Client, create_s3_client
 from infrastructure.s3.config import S3StorageConfig
@@ -155,7 +155,10 @@ def pdf_api(
 	private_bucket: S3StorageConfig,
 	current_user: CurrentUser,
 ) -> Iterator[TestClient]:
-	"""The uploaded-PDF API on a migrated throwaway DB and a private test bucket."""
+	"""The uploaded-PDF API on a migrated throwaway DB and a private test bucket.
+
+	Writes go through the unit of work, reads through the request-scoped session.
+	"""
 	upgrade('head')
 	session_factory = async_sessionmaker(
 		create_async_engine(
@@ -163,6 +166,10 @@ def pdf_api(
 		),
 		expire_on_commit=False,
 	)
+
+	async def request_session() -> AsyncIterator[AsyncSession]:
+		async with session_factory() as session:
+			yield session
 
 	def signed_in_user() -> uuid.UUID:
 		if current_user.user_id is None:
@@ -175,6 +182,7 @@ def pdf_api(
 	app.dependency_overrides[get_uploaded_pdf_unit_of_work] = lambda: (
 		PostgresUploadedPdfUnitOfWork(session_factory=session_factory)
 	)
+	app.dependency_overrides[get_async_session] = request_session
 	app.dependency_overrides[get_uploaded_pdf_storage_repository] = lambda: (
 		S3UploadedPdfStorageRepository(config=private_bucket)
 	)

@@ -13,12 +13,11 @@ from application.usecase import (
 from controller.schemas.uploaded_pdf import (
 	PaginatedUploadedPdfResponseSchema,
 	UploadedPdfDetailResponseSchema,
+	UploadedPdfPathParams,
 	UploadedPdfResponseSchema,
 )
 from domain.entities import UploadedPdf
-from domain.errors import UploadedPdfNotFoundError
-from domain.value_objects import PdfPaperId, UserId
-from domain.value_objects.pdf_paper_id import InvalidPdfPaperIdError
+from domain.value_objects import UserId
 from infrastructure.dependencies import (
 	get_get_my_uploaded_pdf,
 	get_list_my_uploaded_pdfs,
@@ -76,14 +75,9 @@ async def list_my_pdfs(
 
 @router.get('/{pdf_id}', response_model=UploadedPdfDetailResponseSchema)
 async def get_my_pdf(
-	pdf_id: Annotated[str, PathParam(description='PdfPaperId of the uploaded PDF')],
+	path_params: Annotated[UploadedPdfPathParams, PathParam()],
 	user_id: Annotated[uuid.UUID, Depends(get_required_user_id)],
 	get_my_uploaded_pdf: Annotated[GetMyUploadedPdfUseCase, Depends(get_get_my_uploaded_pdf)],
 ) -> UploadedPdfDetailResponseSchema:
-	# A malformed ID cannot name anyone's PDF, so it is reported like a missing one.
-	try:
-		parsed_pdf_id = PdfPaperId(pdf_id)
-	except InvalidPdfPaperIdError as e:
-		raise UploadedPdfNotFoundError(pdf_id) from e
-	result = await get_my_uploaded_pdf.execute(pdf_id=parsed_pdf_id, owner_id=UserId(user_id))
+	result = await get_my_uploaded_pdf.execute(pdf_id=path_params.pdf_id, owner_id=UserId(user_id))
 	return UploadedPdfDetailResponseSchema.from_result(result)

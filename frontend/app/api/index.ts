@@ -139,6 +139,7 @@ export type {
   MySubscriptionResponse,
   PaginatedBlogPostResponseSchema,
   PaginatedUploadedPdfResponseSchema,
+  PdfPaperId,
   RagImageItemSchema,
   RagSearchImageApiV1BlogPaperIdRagImagePostData,
   RagSearchImageApiV1BlogPaperIdRagImagePostError,

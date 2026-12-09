@@ -6,6 +6,13 @@ from pydantic import BaseModel
 
 from application.usecase import PaginatedUploadedPdfs, UploadedPdfWithViewUrl
 from domain.entities import UploadedPdf
+from domain.value_objects import PdfPaperId
+
+
+class UploadedPdfPathParams(BaseModel):
+	"""Path parameters naming one uploaded PDF; a malformed ID is rejected as bad input."""
+
+	pdf_id: PdfPaperId
 
 
 class UploadedPdfResponseSchema(BaseModel):

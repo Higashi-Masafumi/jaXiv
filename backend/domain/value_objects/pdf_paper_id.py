@@ -3,10 +3,10 @@ import re
 from pydantic import ConfigDict, RootModel, StrictStr, field_validator
 from uuid6 import uuid7
 
-from domain.errors import DomainError
+from domain.errors import DomainBadRequestError
 
 
-class InvalidPdfPaperIdError(DomainError):
+class InvalidPdfPaperIdError(DomainBadRequestError):
 	"""Raised when a PDF-derived paper ID is invalid."""
 
 	def __init__(self, value: str):

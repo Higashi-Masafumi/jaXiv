@@ -69,6 +69,7 @@ from domain.repositories import (
 	ITextChunkRepository,
 	ITopicSubscriptionRepository,
 	ITranslatedArxivRepository,
+	IUploadedPdfRepository,
 	IUploadedPdfStorageRepository,
 	IUsageRepository,
 	IUserSubscriptionRepository,
@@ -107,6 +108,7 @@ from infrastructure.postgres.repositories import (
 	PostgresChatThreadRepository,
 	PostgresTopicSubscriptionRepository,
 	PostgresTranslatedArxivRepository,
+	PostgresUploadedPdfRepository,
 	PostgresUserSubscriptionRepository,
 )
 from infrastructure.qdrant import QdrantFigureChunkRepository, QdrantTextChunkRepository
@@ -698,20 +700,24 @@ def get_register_uploaded_pdf(
 	)
 
 
+async def get_uploaded_pdf_repository(
+	session: Annotated[AsyncSession, Depends(get_async_session)],
+) -> IUploadedPdfRepository:
+	return PostgresUploadedPdfRepository(session=session)
+
+
 def get_list_my_uploaded_pdfs(
-	uploaded_pdf_unit_of_work: Annotated[
-		UploadedPdfUnitOfWork, Depends(get_uploaded_pdf_unit_of_work)
+	uploaded_pdf_repository: Annotated[
+		IUploadedPdfRepository, Depends(get_uploaded_pdf_repository)
 	],
 ) -> ListMyUploadedPdfsUseCase:
-	return ListMyUploadedPdfsUseCase(uploaded_pdf_unit_of_work=uploaded_pdf_unit_of_work)
+	return ListMyUploadedPdfsUseCase(uploaded_pdf_repository=uploaded_pdf_repository)
 
 
 def get_get_my_uploaded_pdf(
 	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
-	uploaded_pdf_unit_of_work: Annotated[
-		UploadedPdfUnitOfWork, Depends(get_uploaded_pdf_unit_of_work)
+	uploaded_pdf_repository: Annotated[
+		IUploadedPdfRepository, Depends(get_uploaded_pdf_repository)
 	],
 ) -> GetMyUploadedPdfUseCase:
-	return GetMyUploadedPdfUseCase(
-		storage=storage, uploaded_pdf_unit_of_work=uploaded_pdf_unit_of_work
-	)
+	return GetMyUploadedPdfUseCase(storage=storage, uploaded_pdf_repository=uploaded_pdf_repository)

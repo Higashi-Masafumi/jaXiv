@@ -396,6 +396,16 @@ export type PaginatedUploadedPdfResponseSchema = {
 }
 
 /**
+ * PdfPaperId
+ *
+ * Value Object representing a paper ID for an uploaded PDF.
+ *
+ * Format: ``pdf-<UUID7 hex (32 chars)>``
+ * UUID7 is time-ordered so IDs sort chronologically.
+ */
+export type PdfPaperId = string
+
+/**
  * RagImageItemSchema
  */
 export type RagImageItemSchema = {
@@ -1448,12 +1458,7 @@ export type RegisterPdfApiV1PdfsPostResponse =
 export type GetMyPdfApiV1PdfsPdfIdGetData = {
   body?: never
   path: {
-    /**
-     * Pdf Id
-     *
-     * PdfPaperId of the uploaded PDF
-     */
-    pdf_id: string
+    pdf_id: PdfPaperId
   }
   query?: never
   url: '/api/v1/pdfs/{pdf_id}'

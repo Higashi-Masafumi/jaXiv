@@ -1,9 +1,8 @@
 from pydantic import BaseModel
 
-from application.unit_of_works import UploadedPdfUnitOfWork
 from domain.entities import UploadedPdf
 from domain.errors import UploadedPdfNotFoundError
-from domain.repositories import IUploadedPdfStorageRepository
+from domain.repositories import IUploadedPdfRepository, IUploadedPdfStorageRepository
 from domain.value_objects import PdfPaperId, UserId
 
 
@@ -18,16 +17,15 @@ class GetMyUploadedPdfUseCase:
 	def __init__(
 		self,
 		storage: IUploadedPdfStorageRepository,
-		uploaded_pdf_unit_of_work: UploadedPdfUnitOfWork,
+		uploaded_pdf_repository: IUploadedPdfRepository,
 	):
 		self._storage = storage
-		self._uploaded_pdf_unit_of_work = uploaded_pdf_unit_of_work
+		self._uploaded_pdf_repository = uploaded_pdf_repository
 
 	async def execute(self, pdf_id: PdfPaperId, owner_id: UserId) -> UploadedPdfWithViewUrl:
-		async with self._uploaded_pdf_unit_of_work as uow:
-			uploaded_pdf = await uow.uploaded_pdf_repository.find_by_owner(
-				pdf_id=pdf_id, owner_id=owner_id
-			)
+		uploaded_pdf = await self._uploaded_pdf_repository.find_by_owner(
+			pdf_id=pdf_id, owner_id=owner_id
+		)
 		# Another user's PDF looks exactly like a missing one.
 		if uploaded_pdf is None:
 			raise UploadedPdfNotFoundError(str(pdf_id))
