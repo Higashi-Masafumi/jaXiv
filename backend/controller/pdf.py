@@ -98,7 +98,10 @@ async def request_generation(
 ) -> GenerationDetailSchema:
 	"""Request a generation: 202 while it waits or runs, 200 once it has succeeded or failed."""
 	view = await request_generation.execute(
-		auth_user=auth_user, pdf_id=path_params.pdf_id, kind=body.kind, retry=body.retry
+		auth_user=auth_user,
+		pdf_id=path_params.pdf_id,
+		kind=body.kind,
+		retry_failed=body.retry_failed,
 	)
 	if not view.state.job.is_in_progress:
 		response.status_code = 200

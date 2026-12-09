@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from application.usecase import GenerationView
 from domain.repositories import GenerationState
@@ -12,7 +12,13 @@ from domain.value_objects import GenerationKind
 
 class GenerationRequestSchema(BaseModel):
 	kind: GenerationKind
-	retry: bool = False
+	retry_failed: bool = Field(
+		default=False,
+		description=(
+			'Rerun the generation when its latest attempt failed. Without it, a failed '
+			'generation is returned as is; it has no effect in any other state.'
+		),
+	)
 
 
 class GenerationStatusSchema(BaseModel):

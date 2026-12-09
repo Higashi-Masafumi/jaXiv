@@ -9,7 +9,7 @@ from domain.errors import (
 	UploadedPdfNotFoundError,
 )
 from domain.gateways import GenerationMessage
-from domain.repositories import GenerationState, IUploadedPdfStorageRepository, IUsageRepository
+from domain.repositories import IUploadedPdfStorageRepository, IUsageRepository
 from domain.value_objects import GenerationKind, LanguageCode, PdfPaperId
 
 
@@ -33,7 +33,7 @@ class RequestGenerationUseCase:
 		self._enabled_kinds = enabled_kinds
 
 	async def execute(
-		self, auth_user: AuthUser, pdf_id: PdfPaperId, kind: GenerationKind, retry: bool
+		self, auth_user: AuthUser, pdf_id: PdfPaperId, kind: GenerationKind, retry_failed: bool
 	) -> GenerationView:
 		if kind not in self._enabled_kinds:
 			raise GenerationKindDisabledError(kind.value)
@@ -46,26 +46,32 @@ class RequestGenerationUseCase:
 			latest = await uow.generation_job_repository.find_latest_state(
 				uploaded_pdf.id, kind, LanguageCode(LanguageCode.JAPANESE)
 			)
-			if latest is not None and not GenerationJob.should_request_new(latest.job, retry):
-				state = latest
-			else:
-				limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
-				month_start = datetime.now(UTC).replace(
-					day=1, hour=0, minute=0, second=0, microsecond=0
-				)
-				count = await uow.generation_job_repository.count_requested_since(
-					auth_user.user_id, since=month_start
-				)
-				if limit.is_exceeded(count):
-					raise GenerationLimitExceededError(monthly_count=count, limit=limit.value or 0)
-				requested = GenerationJob.request(uploaded_pdf.id, kind, auth_user.user_id)
-				job = await uow.generation_job_repository.add_unless_active(requested)
-				# Another request got there first: share its job and its queue message.
-				if job.id == requested.id:
-					msg_id = await uow.generation_queue.send(
-						GenerationMessage(pdf_id=pdf_id, kind=kind, generation_id=job.id)
-					)
-					await uow.generation_job_repository.set_msg_id(job.id, msg_id)
-				state = GenerationState(job=job)
-		(view,) = await to_generation_views([state], self._storage)
-		return view
+			# Waiting, running, succeeded, or failed without an explicit retry: answer as is.
+			if latest is not None and not GenerationJob.should_request_new(
+				latest.job, retry_failed
+			):
+				(view,) = await to_generation_views([latest], self._storage)
+				return view
+
+			limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
+			month_start = datetime.now(UTC).replace(
+				day=1, hour=0, minute=0, second=0, microsecond=0
+			)
+			count = await uow.generation_job_repository.count_requested_since(
+				auth_user.user_id, since=month_start
+			)
+			if limit.is_exceeded(count):
+				raise GenerationLimitExceededError(monthly_count=count, limit=limit.value or 0)
+
+			requested = GenerationJob.request(uploaded_pdf.id, kind, auth_user.user_id)
+			state = await uow.generation_job_repository.add_unless_active(requested)
+			# A concurrent request got there first: share its job, which sent the message.
+			if state.job.id != requested.id:
+				(view,) = await to_generation_views([state], self._storage)
+				return view
+
+			msg_id = await uow.generation_queue.send(
+				GenerationMessage(pdf_id=pdf_id, kind=kind, generation_id=requested.id)
+			)
+			await uow.generation_job_repository.set_msg_id(requested.id, msg_id)
+			return GenerationView(state=state)

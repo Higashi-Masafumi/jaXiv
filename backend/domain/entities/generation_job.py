@@ -81,14 +81,17 @@ class GenerationJob(BaseModel):
 		)
 
 	@staticmethod
-	def should_request_new(latest: 'GenerationJob | None', retry: bool) -> bool:
+	def should_request_new(latest: 'GenerationJob | None', retry_failed: bool) -> bool:
 		"""Only a first request, or an explicit retry of a failed job, starts a new generation.
+
+		``retry_failed`` is the requester's explicit wish to rerun a failed generation; it has
+		no effect while the latest job is waiting, running or succeeded.
 
 		Otherwise the latest job (waiting, running, succeeded or failed) is the answer.
 		"""
 		if latest is None:
 			return True
-		return latest.status == GenerationJobStatus.FAILED and retry
+		return latest.status == GenerationJobStatus.FAILED and retry_failed
 
 	@property
 	def is_in_progress(self) -> bool:

@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-from typing import ClassVar
 
 from sqlalchemy import and_, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -16,11 +15,6 @@ from ..models import BlogPostModel, GenerationJobModel, TranslatedDocumentModel
 
 class PostgresGenerationJobRepository(IGenerationJobRepository):
 	"""Maps generation jobs to ``generation_jobs``, joined with their current outputs."""
-
-	ACTIVE_STATUSES: ClassVar[tuple[str, ...]] = (
-		GenerationJobStatus.QUEUED.value,
-		GenerationJobStatus.RUNNING.value,
-	)
 
 	def __init__(self, session: AsyncSession):
 		self._session = session
@@ -107,7 +101,7 @@ class PostgresGenerationJobRepository(IGenerationJobRepository):
 			col(GenerationJobModel.language) == LanguageCode.JAPANESE,
 		)
 
-	async def add_unless_active(self, job: GenerationJob) -> GenerationJob:
+	async def add_unless_active(self, job: GenerationJob) -> GenerationState:
 		inserted = await self._session.execute(
 			pg_insert(GenerationJobModel)
 			.values(
@@ -130,16 +124,16 @@ class PostgresGenerationJobRepository(IGenerationJobRepository):
 			.returning(col(GenerationJobModel.id))
 		)
 		if inserted.scalar_one_or_none() is not None:
-			return job
-		active = await self._session.execute(
-			select(GenerationJobModel).where(
-				col(GenerationJobModel.document_id) == job.document_id,
-				col(GenerationJobModel.kind) == job.kind.value,
-				col(GenerationJobModel.language) == job.language.root,
-				col(GenerationJobModel.status).in_(self.ACTIVE_STATUSES),
-			)
+			return GenerationState(job=job)
+		# The blocking job may have finished since the conflict, so read its latest state in
+		# any status instead of looking for a waiting or running one.
+		states = await self._latest_states(
+			col(GenerationJobModel.document_id) == job.document_id,
+			col(GenerationJobModel.kind) == job.kind.value,
+			col(GenerationJobModel.language) == job.language.root,
 		)
-		return self._to_job(active.scalars().one())
+		# The conflict proves a job exists for this document and kind; DISTINCT ON keeps one.
+		return states[0]
 
 	async def set_msg_id(self, job_id: uuid.UUID, msg_id: int) -> None:
 		await self._session.execute(

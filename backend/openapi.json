@@ -1840,9 +1840,10 @@
           "kind": {
             "$ref": "#/components/schemas/GenerationKind"
           },
-          "retry": {
+          "retry_failed": {
             "type": "boolean",
-            "title": "Retry",
+            "title": "Retry Failed",
+            "description": "Rerun the generation when its latest attempt failed. Without it, a failed generation is returned as is; it has no effect in any other state.",
             "default": false
           }
         },

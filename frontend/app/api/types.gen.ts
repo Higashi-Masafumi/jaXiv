@@ -360,9 +360,11 @@ export type GenerationKind = 'blog' | 'translation'
 export type GenerationRequestSchema = {
   kind: GenerationKind
   /**
-   * Retry
+   * Retry Failed
+   *
+   * Rerun the generation when its latest attempt failed. Without it, a failed generation is returned as is; it has no effect in any other state.
    */
-  retry?: boolean
+  retry_failed?: boolean
 }
 
 /**

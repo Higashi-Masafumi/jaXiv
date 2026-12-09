@@ -12,12 +12,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg2.extensions import connection as PgConnection
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from domain.entities import GenerationJob, UploadedPdf
-from domain.value_objects import GenerationKind, UserId
+from domain.repositories import GenerationState
+from domain.value_objects import GenerationJobStatus, GenerationKind, UserId
 from infrastructure.postgres.repositories import PostgresGenerationJobRepository
 from tests import pdf_samples
 from tests.integration.conftest import CurrentUser
@@ -43,8 +44,12 @@ def pdf_id(pdf_api: TestClient) -> str:
 	return response.json()['pdf_id']
 
 
-def _request(client: TestClient, pdf_id: str, kind: str, retry: bool = False) -> httpx.Response:
-	return client.post(f'/api/v1/pdfs/{pdf_id}/jobs', json={'kind': kind, 'retry': retry})
+def _request(
+	client: TestClient, pdf_id: str, kind: str, retry_failed: bool = False
+) -> httpx.Response:
+	return client.post(
+		f'/api/v1/pdfs/{pdf_id}/jobs', json={'kind': kind, 'retry_failed': retry_failed}
+	)
 
 
 def _queue_messages(db: PgConnection) -> list[dict[str, str]]:
@@ -250,7 +255,7 @@ def test_explicit_retry_issues_new_generation(
 	assert current_user.user_id is not None
 	failed_id = _insert_finished_job(db, pdf_id, 'blog', 'failed', current_user.user_id)
 
-	response = _request(pdf_api, pdf_id, 'blog', retry=True)
+	response = _request(pdf_api, pdf_id, 'blog', retry_failed=True)
 
 	assert response.status_code == 202
 	generation_id = response.json()['generation_id']
@@ -264,7 +269,7 @@ def test_retry_flag_is_ignored_while_running(
 ) -> None:
 	generation_id = _request(pdf_api, pdf_id, 'blog').json()['generation_id']
 
-	response = _request(pdf_api, pdf_id, 'blog', retry=True)
+	response = _request(pdf_api, pdf_id, 'blog', retry_failed=True)
 
 	assert (response.status_code, response.json()['generation_id']) == (202, generation_id)
 	assert _job_count(db) == 1
@@ -297,7 +302,7 @@ def test_monthly_limit_counts_both_kinds(
 			db, pdf_id, 'blog' if index % 2 else 'translation', 'failed', current_user.user_id
 		)
 
-	response = _request(pdf_api, pdf_id, kind, retry=True)
+	response = _request(pdf_api, pdf_id, kind, retry_failed=True)
 
 	assert response.status_code == 429
 	assert response.json()['detail'] == {'reason': 'limit_exceeded', 'monthly': FREE_MONTHLY_LIMIT}
@@ -350,10 +355,63 @@ def test_second_transaction_waits_and_gets_the_first_job(
 			await asyncio.sleep(0.5)
 			assert not pending.done()
 			await first.commit()
-			winner = await pending
+			winner = (await pending).job
 			await second.commit()
 			return first_job.id, second_job.id, winner.id
 
 	first_id, second_id, winner_id = asyncio.run(race())
 
 	assert winner_id == first_id != second_id
+
+
+def test_conflicting_job_that_finishes_before_the_reread_is_returned(
+	database_url: str, current_user: CurrentUser, pdf_api: TestClient, pdf_id: str
+) -> None:
+	"""The blocking job finishes between the conflicting insert and the follow-up read."""
+	assert current_user.user_id is not None
+	requested_by = UserId(current_user.user_id)
+	engine = create_async_engine(
+		database_url.replace('postgresql://', 'postgresql+asyncpg://', 1), poolclass=NullPool
+	)
+	session_factory = async_sessionmaker(engine, expire_on_commit=False)
+	finisher = psycopg2.connect(database_url)
+	finisher.autocommit = True
+	first_job_id: list[uuid.UUID] = []
+
+	def finish_first_job_before_reread(
+		conn: object, cursor: object, statement: str, *args: object
+	) -> None:
+		# Only the read after a conflict selects jobs joined with their outputs.
+		if not first_job_id or 'LEFT OUTER JOIN blog_posts' not in statement:
+			return
+		with finisher.cursor() as cur:
+			cur.execute(
+				"UPDATE generation_jobs SET status = 'succeeded', progress = 100,"
+				' started_at = now(), finished_at = now() WHERE id = %s',
+				(str(first_job_id[0]),),
+			)
+		first_job_id.clear()
+
+	async def race() -> GenerationState:
+		async with session_factory() as first:
+			document_id = (
+				await first.execute(
+					text('SELECT id FROM documents WHERE public_id = :pdf_id'), {'pdf_id': pdf_id}
+				)
+			).scalar_one()
+			first_job = GenerationJob.request(document_id, GenerationKind.BLOG, requested_by)
+			await PostgresGenerationJobRepository(first).add_unless_active(first_job)
+			await first.commit()
+		first_job_id.append(first_job.id)
+		event.listen(engine.sync_engine, 'before_cursor_execute', finish_first_job_before_reread)
+		async with session_factory() as second:
+			second_job = GenerationJob.request(document_id, GenerationKind.BLOG, requested_by)
+			state = await PostgresGenerationJobRepository(second).add_unless_active(second_job)
+			await second.commit()
+		return state
+
+	state = asyncio.run(race())
+	finisher.close()
+
+	assert state.job.status == GenerationJobStatus.SUCCEEDED
+	assert not first_job_id, 'the job was not finished between the insert and the reread'

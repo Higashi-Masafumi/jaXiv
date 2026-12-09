@@ -34,11 +34,13 @@ class IGenerationJobRepository(ABC):
 		...
 
 	@abstractmethod
-	async def add_unless_active(self, job: GenerationJob) -> GenerationJob:
+	async def add_unless_active(self, job: GenerationJob) -> GenerationState:
 		"""Insert ``job`` unless the same document, kind and language already has one waiting
-		or running; in that case return the existing one instead.
+		or running, and return the resulting state.
 
-		Concurrent requests therefore all end up with the same job.
+		When another job blocked the insert, the latest state of that document, kind and
+		language is returned instead. That job may have finished in the meantime, so the state
+		can be terminal and carry its output. Concurrent requests thus share one job.
 		"""
 		...
 
