@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-from enum import Enum
 
 from sqlalchemy import (
 	BigInteger,
@@ -20,12 +19,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlmodel import ARRAY, Column, Field, SQLModel, String
 
-from domain.value_objects import (
-	DocumentSourceType,
-	DocumentVisibility,
-	GenerationJobStatus,
-	GenerationKind,
-)
+from domain.value_objects import DocumentVisibility, GenerationJobStatus
 
 
 class ArxivPaperMetadataWithTranslatedUrlModel(SQLModel, table=True):
@@ -179,12 +173,6 @@ class DigestDeliveryLogModel(SQLModel, table=True):
 	sent_at: datetime = Field(sa_column=Column(DateTime(timezone=True)))
 
 
-def _enum_check(column: str, enum_class: type[Enum], table: str) -> CheckConstraint:
-	"""Allow only the domain Enum's values in a text column; the Enum stays the single source."""
-	allowed = ', '.join(f"'{member.value}'" for member in enum_class)
-	return CheckConstraint(f'{column} IN ({allowed})', name=f'ck_{table}_{column}')
-
-
 class DocumentModel(SQLModel, table=True):
 	"""Source of a paper: an arXiv paper shared by every user, or a PDF uploaded by its owner.
 
@@ -193,8 +181,6 @@ class DocumentModel(SQLModel, table=True):
 
 	__tablename__ = 'documents'  # type: ignore[assignment]
 	__table_args__ = (
-		_enum_check('source_type', DocumentSourceType, 'documents'),
-		_enum_check('visibility', DocumentVisibility, 'documents'),
 		# Which columns a row needs depends on where the document comes from.
 		CheckConstraint(
 			"source_type <> 'arxiv' OR ("
@@ -216,7 +202,9 @@ class DocumentModel(SQLModel, table=True):
 		sa_column=Column(Text, nullable=False, unique=True),
 		description='BlogPaperId: arXiv ID or pdf-<uuid7 hex>',
 	)
-	source_type: str = Field(sa_column=Column(Text, nullable=False), description='DocumentSourceType')
+	source_type: str = Field(
+		sa_column=Column(Text, nullable=False), description='DocumentSourceType'
+	)
 	owner_id: uuid.UUID | None = Field(
 		sa_column=Column(PG_UUID(as_uuid=True), nullable=True, index=True),
 		default=None,
@@ -267,8 +255,6 @@ class GenerationJobModel(SQLModel, table=True):
 
 	__tablename__ = 'generation_jobs'  # type: ignore[assignment]
 	__table_args__ = (
-		_enum_check('kind', GenerationKind, 'generation_jobs'),
-		_enum_check('status', GenerationJobStatus, 'generation_jobs'),
 		CheckConstraint(
 			"(status = 'queued' AND started_at IS NULL AND finished_at IS NULL)"
 			" OR (status = 'running' AND started_at IS NOT NULL AND finished_at IS NULL)"

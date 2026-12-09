@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from enum import Enum
 from typing import Any
 
 import pytest
@@ -13,6 +14,9 @@ from domain.entities import (
 )
 from domain.value_objects import (
 	BlogPaperId,
+	DocumentSourceType,
+	DocumentVisibility,
+	GenerationJobStatus,
 	GenerationKind,
 	InvalidBlogPaperIdError,
 	InvalidLanguageCodeError,
@@ -22,14 +26,36 @@ from domain.value_objects import (
 
 
 def _job(**overrides: Any) -> GenerationJob:
+	fields: dict[str, Any] = {'kind': GenerationKind.BLOG, **overrides}
 	return GenerationJob(
 		id=uuid.uuid4(),
 		document_id=uuid.uuid4(),
-		kind=GenerationKind.BLOG,
 		requested_by=UserId(uuid.uuid4()),
 		created_at=datetime.now(UTC),
-		**overrides,
+		**fields,
 	)
+
+
+@pytest.mark.parametrize(
+	('enum_class', 'value'),
+	[
+		(DocumentSourceType, 'web'),
+		(DocumentVisibility, 'everyone'),
+		(GenerationKind, 'summary'),
+		(GenerationJobStatus, 'cancelled'),
+	],
+)
+def test_value_outside_enum_is_rejected(enum_class: type[Enum], value: str) -> None:
+	with pytest.raises(ValueError):
+		enum_class(value)
+
+
+@pytest.mark.parametrize(
+	'overrides', [{'kind': 'summary'}, {'status': 'cancelled'}], ids=['kind', 'status']
+)
+def test_job_with_value_outside_enum_is_rejected(overrides: dict[str, str]) -> None:
+	with pytest.raises(ValueError):
+		_job(**overrides)
 
 
 @pytest.mark.parametrize(

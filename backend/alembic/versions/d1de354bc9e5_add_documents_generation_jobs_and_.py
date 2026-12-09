@@ -60,10 +60,6 @@ def upgrade() -> None:
 			"source_type <> 'upload' OR (owner_id IS NOT NULL AND object_key IS NOT NULL AND file_name IS NOT NULL AND byte_size > 0)",
 			name='ck_documents_upload_shape',
 		),
-		sa.CheckConstraint("source_type IN ('arxiv', 'upload')", name='ck_documents_source_type'),
-		sa.CheckConstraint(
-			"visibility IN ('private', 'link', 'public')", name='ck_documents_visibility'
-		),
 		sa.PrimaryKeyConstraint('id'),
 		sa.UniqueConstraint('object_key'),
 		sa.UniqueConstraint('public_id'),
@@ -100,14 +96,9 @@ def upgrade() -> None:
 			"(status = 'queued' AND started_at IS NULL AND finished_at IS NULL) OR (status = 'running' AND started_at IS NOT NULL AND finished_at IS NULL) OR (status IN ('succeeded', 'failed') AND started_at IS NOT NULL AND finished_at IS NOT NULL)",
 			name='ck_generation_jobs_status_timestamps',
 		),
-		sa.CheckConstraint("kind IN ('blog', 'translation')", name='ck_generation_jobs_kind'),
 		sa.CheckConstraint(
 			"status <> 'failed' OR error_message IS NOT NULL",
 			name='ck_generation_jobs_failed_has_error',
-		),
-		sa.CheckConstraint(
-			"status IN ('queued', 'running', 'succeeded', 'failed')",
-			name='ck_generation_jobs_status',
 		),
 		sa.ForeignKeyConstraint(['document_id'], ['documents.id'], ondelete='CASCADE'),
 		sa.PrimaryKeyConstraint('id'),
