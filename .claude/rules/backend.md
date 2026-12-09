@@ -13,6 +13,7 @@ paths:
 
 ## アプリケーション層
 - Unit of Work は、書き込みや一貫性が必要なトランザクションを明示するときだけ使う。取得だけのユースケースは、リクエストのセッションから作ったリポジトリを直接受け取る
+- `application/usecase/` にはユースケースのクラス（と、その入出力のモデル）だけを置く。複数のユースケースで共有する処理のうち、ビジネスロジックではないもの（表示用の変換、署名付き URL の付与など）は `application/services/` のクラスにして、ユースケースに DI で渡す（例：`GenerationViewService`）。ビジネスロジックはドメイン層に置く
 
 ## コントローラ
 - パスパラメータやクエリを値オブジェクトとして検証するときは、コントローラ内で try/except して変換しない。`controller/schemas` にパラメータのスキーマクラス（例：`UploadedPdfPathParams(pdf_id: PdfPaperId)`）を定義し、`Annotated[..., Path()]` などで受け取る。値オブジェクトのエラーは `DomainBadRequestError` 系にして 400 にする
