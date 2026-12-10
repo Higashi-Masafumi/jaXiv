@@ -10,6 +10,7 @@ import signal
 from collections.abc import Callable
 from datetime import timedelta
 
+from application.services import GenerationAttemptKeeper
 from application.unit_of_works import GenerationJobUnitOfWork
 from application.usecase import ProcessGenerationMessageUseCase
 from domain.gateways import IGenerationHandler
@@ -71,8 +72,11 @@ async def main() -> None:
 		process_message=ProcessGenerationMessageUseCase(
 			generation_job_unit_of_work=unit_of_work,
 			handlers=handlers,
-			visibility_timeout=visibility_timeout,
-			heartbeat_interval=timedelta(seconds=config.worker_heartbeat_interval_seconds),
+			attempt_keeper=GenerationAttemptKeeper(
+				generation_job_unit_of_work=unit_of_work,
+				visibility_timeout=visibility_timeout,
+				heartbeat_interval=timedelta(seconds=config.worker_heartbeat_interval_seconds),
+			),
 			retry_delay=timedelta(seconds=config.worker_retry_delay_seconds),
 		),
 		visibility_timeout=visibility_timeout,

@@ -54,30 +54,12 @@ class IGenerationJobRepository(ABC):
 	async def find_by_id(self, job_id: uuid.UUID) -> GenerationJob | None: ...
 
 	@abstractmethod
-	async def claim(self, job_id: uuid.UUID, attempt: int) -> GenerationJob | None:
-		"""Make ``attempt`` the owner of a waiting or running job and mark it running.
-
-		Returns ``None`` when the job is finished, unknown, or already owned by this or a later
-		attempt.
-		"""
+	async def lock(self, job_id: uuid.UUID) -> GenerationJob | None:
+		"""Find the job and lock its row until the transaction ends, so a change decided on
+		what was read cannot race another attempt's change."""
 		...
 
 	@abstractmethod
-	async def is_current_attempt(self, job_id: uuid.UUID, attempt: int) -> bool:
-		"""Whether ``attempt`` still owns the running job."""
-		...
-
-	@abstractmethod
-	async def update_progress(self, job_id: uuid.UUID, attempt: int, progress: int) -> bool:
-		"""Record progress if ``attempt`` still owns the running job; ``False`` otherwise."""
-		...
-
-	@abstractmethod
-	async def complete(self, job_id: uuid.UUID, attempt: int) -> bool:
-		"""Mark the job succeeded if ``attempt`` still owns it; ``False`` otherwise."""
-		...
-
-	@abstractmethod
-	async def fail(self, job_id: uuid.UUID, attempt: int, code: str, user_message: str) -> bool:
-		"""Mark the job failed with its reason if ``attempt`` still owns it; ``False`` otherwise."""
+	async def save(self, job: GenerationJob) -> None:
+		"""Persist the job's state (status, progress, attempt, error and timestamps)."""
 		...

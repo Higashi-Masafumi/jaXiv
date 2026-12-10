@@ -1,150 +1,95 @@
-import asyncio
-import uuid
 from collections.abc import Callable
 from datetime import timedelta
-from typing import ClassVar
 
+from application.services import GenerationAttemptKeeper
 from application.unit_of_works import GenerationJobUnitOfWork
-from domain.entities import GenerationJob
-from domain.errors import (
-	GenerationAttemptSupersededError,
-	PermanentGenerationError,
-	RetryableGenerationError,
-)
+from domain.errors import GenerationAttemptSupersededError, UploadedPdfNotFoundError
 from domain.gateways import (
 	BlogOutput,
+	GenerationOutput,
 	GenerationRequest,
 	IGenerationHandler,
 	ReceivedGenerationMessage,
 )
+from domain.services import DeliveryAction, FailureAction, GenerationAttemptPolicy
 
 
 class ProcessGenerationMessageUseCase:
 	"""Run one delivery of a generation message and commit its outcome at most once.
 
-	The delivery count (``read_ct``) is the attempt number. Only the attempt that currently owns
-	the job can report progress, record a result or failure, and delete the message, and it does
-	the last three in one transaction. The handler runs outside any transaction while a heartbeat
-	keeps the message hidden.
+	1. Start: take the job over for this attempt (or drop / leave the message), in a short
+	   transaction holding the job's row lock.
+	2. Run: the handler works outside any transaction while the keeper holds the message.
+	3. Finish: if this attempt still owns the job, record the result or failure and settle
+	   the message, again in one short locked transaction.
 	"""
-
-	ATTEMPTS_EXHAUSTED: ClassVar[tuple[str, str]] = (
-		'attempts_exhausted',
-		'処理が途中で止まる状態が続いたため、生成を中止しました。もう一度お試しください。',
-	)
-	HANDLER_UNAVAILABLE: ClassVar[tuple[str, str]] = (
-		'handler_unavailable',
-		'この種類の生成は現在利用できません。',
-	)
-	UNEXPECTED: ClassVar[tuple[str, str]] = (
-		'unexpected',
-		'一時的なエラーで生成に失敗しました。もう一度お試しください。',
-	)
 
 	def __init__(
 		self,
 		generation_job_unit_of_work: Callable[[], GenerationJobUnitOfWork],
 		handlers: list[IGenerationHandler],
-		visibility_timeout: timedelta,
-		heartbeat_interval: timedelta,
+		attempt_keeper: GenerationAttemptKeeper,
 		retry_delay: timedelta,
 	):
-		# A factory: the heartbeat and progress reports need their own transactions while the
-		# handler runs.
 		self._generation_job_unit_of_work = generation_job_unit_of_work
 		self._handlers = {handler.kind: handler for handler in handlers}
-		self._visibility_timeout = visibility_timeout
-		self._heartbeat_interval = heartbeat_interval
+		self._attempt_keeper = attempt_keeper
 		self._retry_delay = retry_delay
 
 	async def execute(self, received: ReceivedGenerationMessage) -> None:
 		job_id = received.message.generation_id
 		attempt = received.read_ct
+
 		async with self._generation_job_unit_of_work() as uow:
-			job = await uow.generation_job_repository.claim(job_id, attempt)
-			if job is None:
-				# Finished (e.g. redelivered right after the commit) or unknown: drop the message.
-				# Owned by a newer attempt: leave the message to it.
-				current = await uow.generation_job_repository.find_by_id(job_id)
-				if current is None or current.is_finished:
-					await uow.generation_queue.delete(received.msg_id)
+			job = await uow.generation_job_repository.lock(job_id)
+			action = GenerationAttemptPolicy.start(
+				job, attempt, handler_available=job is not None and job.kind in self._handlers
+			)
+			if action is DeliveryAction.LEAVE:
 				return
-			if attempt > GenerationJob.MAX_ATTEMPTS:
-				await self._fail(uow, received, *self.ATTEMPTS_EXHAUSTED)
-				return
-			handler = self._handlers.get(job.kind)
-			if handler is None:
-				await self._fail(uow, received, *self.HANDLER_UNAVAILABLE)
-				return
-			uploaded_pdf = await uow.uploaded_pdf_repository.find_by_id(job.document_id)
-			if uploaded_pdf is None:
-				# The document was deleted, and its jobs with it.
+			if action is DeliveryAction.DISCARD or job is None:
 				await uow.generation_queue.delete(received.msg_id)
 				return
+			await uow.generation_job_repository.save(job)
+			if action is DeliveryAction.FAILED:
+				await uow.generation_queue.delete(received.msg_id)
+				return
+			uploaded_pdf = await uow.uploaded_pdf_repository.find_by_id(job.document_id)
+			# The job's foreign key keeps its document while the row is locked.
+			if uploaded_pdf is None:
+				raise UploadedPdfNotFoundError(str(received.message.pdf_id))
 
-		async def report_progress(progress: int) -> None:
-			async with self._generation_job_unit_of_work() as progress_uow:
-				if not await progress_uow.generation_job_repository.update_progress(
-					job_id, attempt, progress
-				):
-					raise GenerationAttemptSupersededError(str(job_id), attempt)
-
-		heartbeat = asyncio.create_task(self._keep_hidden(received.msg_id, job_id, attempt))
+		result: GenerationOutput | Exception
 		try:
-			output = await handler.generate(
-				GenerationRequest(job=job, uploaded_pdf=uploaded_pdf, attempt=attempt),
-				report_progress,
-			)
+			async with self._attempt_keeper.keep(received.msg_id, job_id, attempt) as report:
+				result = await self._handlers[job.kind].generate(
+					GenerationRequest(job=job, uploaded_pdf=uploaded_pdf, attempt=attempt), report
+				)
 		except GenerationAttemptSupersededError:
 			return
-		except PermanentGenerationError as e:
-			async with self._generation_job_unit_of_work() as uow:
-				await self._fail(uow, received, e.code, e.user_message)
-			return
-		# The worker's boundary: whatever else a handler raises is a transient failure.
-		except Exception as e:
-			error = (
-				e
-				if isinstance(e, RetryableGenerationError)
-				else RetryableGenerationError(*self.UNEXPECTED)
-			)
-			async with self._generation_job_unit_of_work() as uow:
-				if attempt >= GenerationJob.MAX_ATTEMPTS:
-					await self._fail(uow, received, error.code, error.user_message)
-					return
-				if await uow.generation_job_repository.is_current_attempt(job_id, attempt):
-					await uow.generation_queue.hide(received.msg_id, self._retry_delay)
-			return
-		finally:
-			heartbeat.cancel()
+		# The worker's boundary: whatever a handler raises is settled by the policy.
+		except Exception as error:
+			result = error
 
 		async with self._generation_job_unit_of_work() as uow:
-			if not await uow.generation_job_repository.complete(job_id, attempt):
+			job = await uow.generation_job_repository.lock(job_id)
+			# A later delivery took over (or the job is gone): this attempt changes nothing.
+			if job is None or not job.is_owned_by(attempt):
 				return
-			if isinstance(output, BlogOutput):
-				await uow.generation_output_repository.save_blog_post(job, output.content)
-			else:
-				await uow.generation_output_repository.save_translation(job, output.object_key)
-			await uow.generation_queue.delete(received.msg_id)
-
-	async def _fail(
-		self,
-		uow: GenerationJobUnitOfWork,
-		received: ReceivedGenerationMessage,
-		code: str,
-		user_message: str,
-	) -> None:
-		"""Record the failure and drop the message, in the caller's transaction, if still owner."""
-		if await uow.generation_job_repository.fail(
-			received.message.generation_id, received.read_ct, code, user_message
-		):
-			await uow.generation_queue.delete(received.msg_id)
-
-	async def _keep_hidden(self, msg_id: int, job_id: uuid.UUID, attempt: int) -> None:
-		"""Extend the visibility timeout while this attempt owns the job."""
-		while True:
-			await asyncio.sleep(self._heartbeat_interval.total_seconds())
-			async with self._generation_job_unit_of_work() as uow:
-				if not await uow.generation_job_repository.is_current_attempt(job_id, attempt):
+			if isinstance(result, Exception):
+				if (
+					GenerationAttemptPolicy.settle_failure(job, attempt, result)
+					is FailureAction.RETRY
+				):
+					await uow.generation_queue.hide(received.msg_id, self._retry_delay)
 					return
-				await uow.generation_queue.hide(msg_id, self._visibility_timeout)
+				await uow.generation_job_repository.save(job)
+				await uow.generation_queue.delete(received.msg_id)
+				return
+			job.succeed(attempt)
+			await uow.generation_job_repository.save(job)
+			if isinstance(result, BlogOutput):
+				await uow.generation_output_repository.save_blog_post(job, result.content)
+			else:
+				await uow.generation_output_repository.save_translation(job, result.object_key)
+			await uow.generation_queue.delete(received.msg_id)

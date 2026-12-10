@@ -158,7 +158,8 @@ class PermanentGenerationError(GenerationFailedError):
 
 
 class GenerationAttemptSupersededError(DomainError):
-	"""Raised to stop an attempt that a newer delivery of the same generation took over."""
+	"""Raised when an attempt no longer owns its generation: a later delivery took it over, or
+	it already finished. The attempt must stop without changing anything."""
 
 	def __init__(self, generation_id: str, attempt: int):
 		super().__init__(f'Attempt {attempt} of generation {generation_id} was superseded')

@@ -16,8 +16,13 @@ from fastapi.testclient import TestClient
 from psycopg2.extensions import connection as PgConnection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from application.services import GenerationAttemptKeeper
 from application.usecase import ProcessGenerationMessageUseCase
-from domain.errors import PermanentGenerationError, RetryableGenerationError
+from domain.errors import (
+	GenerationAttemptSupersededError,
+	PermanentGenerationError,
+	RetryableGenerationError,
+)
 from domain.gateways import (
 	BlogOutput,
 	GenerationOutput,
@@ -43,8 +48,10 @@ class FakeHandler(IGenerationHandler):
 		kind: GenerationKind,
 		outcomes: list[Exception | None] | None = None,
 		duration: timedelta = timedelta(0),
+		progress: int = 50,
 	) -> None:
 		self._kind = kind
+		self._progress = progress
 		self._outcomes = outcomes or []
 		self._duration = duration
 		self.attempts: list[int] = []
@@ -61,7 +68,7 @@ class FakeHandler(IGenerationHandler):
 	) -> GenerationOutput:
 		self.attempts.append(request.attempt)
 		self.started.set()
-		await report_progress(50)
+		await report_progress(self._progress)
 		if self.block:
 			await self.release.wait()
 		await asyncio.sleep(self._duration.total_seconds())
@@ -108,8 +115,11 @@ def _worker(
 		process_message=ProcessGenerationMessageUseCase(
 			generation_job_unit_of_work=unit_of_work,
 			handlers=handlers,
-			visibility_timeout=visibility_timeout,
-			heartbeat_interval=heartbeat_interval,
+			attempt_keeper=GenerationAttemptKeeper(
+				generation_job_unit_of_work=unit_of_work,
+				visibility_timeout=visibility_timeout,
+				heartbeat_interval=heartbeat_interval,
+			),
 			retry_delay=timedelta(0),
 		),
 		visibility_timeout=visibility_timeout,
@@ -199,16 +209,23 @@ def test_stopped_worker_is_recovered_and_its_attempt_goes_stale(
 
 	assert _job(db, generation_id)[:2] == ('succeeded', 2)
 
-	async def stale_attempt() -> tuple[bool, bool]:
+	async def stale_attempt() -> list[str]:
+		rejected: list[str] = []
 		async with session_factory() as session:
-			repository = PostgresGenerationJobRepository(session)
-			job_id = uuid.UUID(generation_id)
-			progressed = await repository.update_progress(job_id, attempt=1, progress=99)
-			completed = await repository.complete(job_id, attempt=1)
-			await session.commit()
-		return progressed, completed
+			job = await PostgresGenerationJobRepository(session).lock(uuid.UUID(generation_id))
+			assert job is not None
+			for name, change in (
+				('progress', lambda: job.record_progress(1, 99)),
+				('succeed', lambda: job.succeed(1)),
+				('fail', lambda: job.fail(1, 'late', 'late')),
+			):
+				with pytest.raises(GenerationAttemptSupersededError):
+					change()
+				rejected.append(name)
+			await session.rollback()
+		return rejected
 
-	assert asyncio.run(stale_attempt()) == (False, False)
+	assert asyncio.run(stale_attempt()) == ['progress', 'succeed', 'fail']
 	assert _job(db, generation_id)[:3] == ('succeeded', 2, 100)
 	assert _count(db, "SELECT count(*) FROM blog_posts WHERE content LIKE '%attempt 2'") == 1
 
@@ -366,6 +383,54 @@ def test_redelivery_after_commit_does_not_commit_again(
 	assert _job(db, generation_id)[:2] == ('succeeded', 1)
 	assert _count(db, output_sql) == 1
 	assert _queue_length(db) == 0
+
+
+def test_out_of_range_progress_does_not_corrupt_the_job(
+	pdf_api: TestClient, db: PgConnection, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+	pdf_id, generation_id = _accept(pdf_api)
+	worker = _worker(session_factory, [FakeHandler(GenerationKind.BLOG, progress=101)])
+
+	async def drain() -> None:
+		while await worker.run_once():
+			pass
+
+	asyncio.run(drain())
+
+	# The bad report is rejected like any handler failure; the stored progress stays valid.
+	status, attempt, progress, error_code, _ = _job(db, generation_id)
+	assert (status, attempt, error_code) == ('failed', 3, 'unexpected')
+	assert progress == 0
+	assert pdf_api.get(f'/api/v1/pdfs/{pdf_id}').status_code == 200
+
+
+def test_keeper_stops_its_heartbeat_before_returning(
+	pdf_api: TestClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+	"""Otherwise a late heartbeat could overwrite the retry delay set right after."""
+	_, generation_id = _accept(pdf_api)
+	keeper = GenerationAttemptKeeper(
+		generation_job_unit_of_work=lambda: PostgresGenerationJobUnitOfWork(
+			session_factory=session_factory
+		),
+		visibility_timeout=timedelta(seconds=30),
+		heartbeat_interval=timedelta(milliseconds=10),
+	)
+
+	async def leftover_tasks() -> list[asyncio.Task]:
+		# Attempt 1 owns the job, so the heartbeat keeps beating until it is stopped.
+		async with session_factory() as session:
+			repository = PostgresGenerationJobRepository(session)
+			job = await repository.lock(uuid.UUID(generation_id))
+			assert job is not None
+			job.begin_attempt(1)
+			await repository.save(job)
+			await session.commit()
+		async with keeper.keep(msg_id=1, job_id=uuid.UUID(generation_id), attempt=1):
+			await asyncio.sleep(0.05)
+		return [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+
+	assert asyncio.run(leftover_tasks()) == []
 
 
 # endregion
