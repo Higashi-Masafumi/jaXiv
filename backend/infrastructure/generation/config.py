@@ -21,9 +21,9 @@ class GenerationConfig(BaseSettings):
 		default=300,
 		description='How long a delivered message stays hidden before another worker may take it',
 	)
-	worker_heartbeat_interval_seconds: int = Field(
+	worker_visibility_extension_interval_seconds: int = Field(
 		default=60,
-		description='How often a running attempt extends its visibility timeout',
+		description="How often a running attempt pushes its message's visibility timeout back",
 	)
 	worker_retry_delay_seconds: int = Field(
 		default=30, description='Delay before a transient failure is delivered again'

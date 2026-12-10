@@ -32,5 +32,5 @@ services:
       # 1 件の処理が止まったと見なすまでの秒数と、その延長間隔（既定値の上書きが必要なときだけ）
       - key: WORKER_VISIBILITY_TIMEOUT_SECONDS
         value: "300"
-      - key: WORKER_HEARTBEAT_INTERVAL_SECONDS
+      - key: WORKER_VISIBILITY_EXTENSION_INTERVAL_SECONDS
         value: "60"

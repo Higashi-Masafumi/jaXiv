@@ -19,11 +19,11 @@ class RunningGenerationAttemptService:
 		self,
 		generation_job_unit_of_work: Callable[[], GenerationJobUnitOfWork],
 		visibility_timeout: timedelta,
-		heartbeat_interval: timedelta,
+		visibility_extension_interval: timedelta,
 	):
 		self._generation_job_unit_of_work = generation_job_unit_of_work
 		self._visibility_timeout = visibility_timeout
-		self._heartbeat_interval = heartbeat_interval
+		self._visibility_extension_interval = visibility_extension_interval
 
 	async def record_progress(self, job_id: uuid.UUID, attempt: int, progress: int) -> None:
 		"""Save the progress through the job, which rejects an attempt that no longer owns it."""
@@ -38,15 +38,16 @@ class RunningGenerationAttemptService:
 	async def extend_visibility_while_running(
 		self, msg_id: int, job_id: uuid.UUID, attempt: int
 	) -> AsyncIterator[None]:
-		"""Push the message's visibility timeout back every heartbeat interval inside the block.
+		"""Inside the block, keep pushing the message's visibility timeout back so no other worker
+		takes it while this attempt is still working.
 
-		On leaving, the heartbeat is stopped and awaited, so a late extension can never
+		On leaving, the extension is stopped and awaited, so a late extension can never
 		overwrite the visibility the caller sets next (e.g. the delay before a retry).
 		"""
 
 		async def extend_visibility_periodically() -> None:
 			while True:
-				await asyncio.sleep(self._heartbeat_interval.total_seconds())
+				await asyncio.sleep(self._visibility_extension_interval.total_seconds())
 				async with self._generation_job_unit_of_work() as uow:
 					job = await uow.generation_job_repository.find_by_id(job_id)
 					# Another attempt took over, or the job ended: stop holding its message.
@@ -54,9 +55,9 @@ class RunningGenerationAttemptService:
 						return
 					await uow.generation_queue.hide(msg_id, self._visibility_timeout)
 
-		heartbeat = asyncio.create_task(extend_visibility_periodically())
+		visibility_extension = asyncio.create_task(extend_visibility_periodically())
 		try:
 			yield
 		finally:
-			heartbeat.cancel()
-			await asyncio.gather(heartbeat, return_exceptions=True)
+			visibility_extension.cancel()
+			await asyncio.gather(visibility_extension, return_exceptions=True)

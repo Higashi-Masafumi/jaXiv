@@ -105,7 +105,7 @@ def _worker(
 	session_factory: async_sessionmaker[AsyncSession],
 	handlers: list[IGenerationHandler],
 	visibility_timeout: timedelta = timedelta(seconds=30),
-	heartbeat_interval: timedelta = timedelta(seconds=10),
+	visibility_extension_interval: timedelta = timedelta(seconds=10),
 ) -> GenerationWorker:
 	def unit_of_work() -> PostgresGenerationJobUnitOfWork:
 		return PostgresGenerationJobUnitOfWork(session_factory=session_factory)
@@ -118,7 +118,7 @@ def _worker(
 			running_attempt_service=RunningGenerationAttemptService(
 				generation_job_unit_of_work=unit_of_work,
 				visibility_timeout=visibility_timeout,
-				heartbeat_interval=heartbeat_interval,
+				visibility_extension_interval=visibility_extension_interval,
 			),
 			retry_delay=timedelta(0),
 		),
@@ -162,14 +162,14 @@ def test_long_job_keeps_its_message_hidden(
 		session_factory,
 		[handler],
 		visibility_timeout=timedelta(seconds=1),
-		heartbeat_interval=timedelta(milliseconds=200),
+		visibility_extension_interval=timedelta(milliseconds=200),
 	)
 	other_worker = _worker(session_factory, [FakeHandler(GenerationKind.BLOG)])
 
 	async def scenario() -> bool:
 		processing = asyncio.create_task(worker.run_once())
 		await handler.started.wait()
-		# Well past the original 1 s visibility timeout, but the heartbeat extended it.
+		# Well past the original 1 s visibility timeout, but the running attempt extended it.
 		await asyncio.sleep(2)
 		taken_by_other = await other_worker.run_once()
 		await processing
@@ -192,14 +192,14 @@ def test_stopped_worker_is_recovered_and_its_attempt_goes_stale(
 		session_factory,
 		[stopped_handler],
 		visibility_timeout=timedelta(seconds=1),
-		heartbeat_interval=timedelta(milliseconds=200),
+		visibility_extension_interval=timedelta(milliseconds=200),
 	)
 	recovering = _worker(session_factory, [FakeHandler(GenerationKind.BLOG)])
 
 	async def scenario() -> None:
 		processing = asyncio.create_task(stopped.run_once())
 		await stopped_handler.started.wait()
-		# The process dies: no heartbeat, no result.
+		# The process dies: no more visibility extensions, no result.
 		processing.cancel()
 		await asyncio.gather(processing, return_exceptions=True)
 		await asyncio.sleep(1.5)
@@ -243,7 +243,7 @@ def test_job_abandoned_three_times_fails_on_the_next_delivery(
 				session_factory,
 				[handler],
 				visibility_timeout=timedelta(seconds=1),
-				heartbeat_interval=timedelta(milliseconds=200),
+				visibility_extension_interval=timedelta(milliseconds=200),
 			)
 			processing = asyncio.create_task(worker.run_once())
 			await handler.started.wait()
@@ -407,18 +407,18 @@ def test_out_of_range_progress_does_not_corrupt_the_job(
 def test_visibility_extension_stops_before_the_block_returns(
 	pdf_api: TestClient, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-	"""Otherwise a late heartbeat could overwrite the retry delay set right after."""
+	"""Otherwise a late visibility extension could overwrite the retry delay set right after."""
 	_, generation_id = _accept(pdf_api)
 	running_attempt_service = RunningGenerationAttemptService(
 		generation_job_unit_of_work=lambda: PostgresGenerationJobUnitOfWork(
 			session_factory=session_factory
 		),
 		visibility_timeout=timedelta(seconds=30),
-		heartbeat_interval=timedelta(milliseconds=10),
+		visibility_extension_interval=timedelta(milliseconds=10),
 	)
 
 	async def leftover_tasks() -> list[asyncio.Task]:
-		# Attempt 1 owns the job, so the heartbeat keeps beating until it is stopped.
+		# Attempt 1 owns the job, so the extension keeps running until it is stopped.
 		async with session_factory() as session:
 			repository = PostgresGenerationJobRepository(session)
 			job = await repository.lock(uuid.UUID(generation_id))

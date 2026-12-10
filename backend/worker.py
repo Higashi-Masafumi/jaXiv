@@ -75,7 +75,9 @@ async def main() -> None:
 			running_attempt_service=RunningGenerationAttemptService(
 				generation_job_unit_of_work=unit_of_work,
 				visibility_timeout=visibility_timeout,
-				heartbeat_interval=timedelta(seconds=config.worker_heartbeat_interval_seconds),
+				visibility_extension_interval=timedelta(
+					seconds=config.worker_visibility_extension_interval_seconds
+				),
 			),
 			retry_delay=timedelta(seconds=config.worker_retry_delay_seconds),
 		),
