@@ -162,9 +162,22 @@ def current_user() -> CurrentUser:
 
 
 @pytest.fixture
+def session_factory(
+	database_url: str, upgrade: Callable[[str], None]
+) -> async_sessionmaker[AsyncSession]:
+	"""Async sessions on the test database migrated to head."""
+	upgrade('head')
+	return async_sessionmaker(
+		create_async_engine(
+			database_url.replace('postgresql://', 'postgresql+asyncpg://', 1), poolclass=NullPool
+		),
+		expire_on_commit=False,
+	)
+
+
+@pytest.fixture
 def pdf_api(
-	database_url: str,
-	upgrade: Callable[[str], None],
+	session_factory: async_sessionmaker[AsyncSession],
 	private_bucket: S3StorageConfig,
 	current_user: CurrentUser,
 ) -> Iterator[TestClient]:
@@ -172,13 +185,6 @@ def pdf_api(
 
 	Writes go through the unit of work, reads through the request-scoped session.
 	"""
-	upgrade('head')
-	session_factory = async_sessionmaker(
-		create_async_engine(
-			database_url.replace('postgresql://', 'postgresql+asyncpg://', 1), poolclass=NullPool
-		),
-		expire_on_commit=False,
-	)
 
 	async def request_session() -> AsyncIterator[AsyncSession]:
 		async with session_factory() as session:

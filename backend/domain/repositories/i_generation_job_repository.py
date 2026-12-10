@@ -49,3 +49,17 @@ class IGenerationJobRepository(ABC):
 
 	@abstractmethod
 	async def count_requested_since(self, user_id: UserId, since: datetime) -> int: ...
+
+	@abstractmethod
+	async def find_by_id(self, job_id: uuid.UUID) -> GenerationJob | None: ...
+
+	@abstractmethod
+	async def lock(self, job_id: uuid.UUID) -> GenerationJob | None:
+		"""Find the job and lock its row until the transaction ends, so a change decided on
+		what was read cannot race another attempt's change."""
+		...
+
+	@abstractmethod
+	async def save(self, job: GenerationJob) -> None:
+		"""Persist the job's state (status, progress, attempt, error and timestamps)."""
+		...

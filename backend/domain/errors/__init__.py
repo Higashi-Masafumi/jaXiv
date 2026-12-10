@@ -7,6 +7,10 @@ from domain.errors._base import (
 	DomainUnexpectedError,
 )
 from domain.errors.domain_error import (
+	GenerationAttemptSupersededError,
+	GenerationFailedError,
+	PermanentGenerationError,
+	RetryableGenerationError,
 	ArxivPaperNotFoundError,
 	ChatLimitExceededError,
 	ChatThreadNotFoundError,
@@ -50,4 +54,8 @@ __all__ = [
 	'PdfTooLargeError',
 	'UploadedPdfNotFoundError',
 	'UploadedPdfRejectedError',
+	'GenerationAttemptSupersededError',
+	'GenerationFailedError',
+	'PermanentGenerationError',
+	'RetryableGenerationError',
 ]

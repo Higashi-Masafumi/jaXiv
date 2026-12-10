@@ -150,3 +150,33 @@ class PostgresGenerationJobRepository(IGenerationJobRepository):
 			)
 		)
 		return result.scalar_one()
+
+	async def find_by_id(self, job_id: uuid.UUID) -> GenerationJob | None:
+		result = await self._session.execute(
+			select(GenerationJobModel).where(col(GenerationJobModel.id) == job_id)
+		)
+		row = result.scalars().one_or_none()
+		return self._to_job(row) if row is not None else None
+
+	async def lock(self, job_id: uuid.UUID) -> GenerationJob | None:
+		result = await self._session.execute(
+			select(GenerationJobModel).where(col(GenerationJobModel.id) == job_id).with_for_update()
+		)
+		row = result.scalars().one_or_none()
+		return self._to_job(row) if row is not None else None
+
+	async def save(self, job: GenerationJob) -> None:
+		await self._session.execute(
+			update(GenerationJobModel)
+			.where(col(GenerationJobModel.id) == job.id)
+			.values(
+				status=job.status.value,
+				progress=job.progress,
+				attempt=job.attempt,
+				msg_id=job.msg_id,
+				error_code=job.error_code,
+				error_message=job.error_message,
+				started_at=job.started_at,
+				finished_at=job.finished_at,
+			)
+		)

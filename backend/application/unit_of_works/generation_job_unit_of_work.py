@@ -1,13 +1,17 @@
 from abc import abstractmethod
 
 from domain.gateways import IGenerationQueue
-from domain.repositories import IGenerationJobRepository, IUploadedPdfRepository
+from domain.repositories import (
+	IGenerationJobRepository,
+	IGenerationOutputRepository,
+	IUploadedPdfRepository,
+)
 
 from ._base import UnitOfWork
 
 
 class GenerationJobUnitOfWork(UnitOfWork):
-	"""生成依頼の受付用 UoW。job の登録とキュー投入を同じトランザクションで確定する。"""
+	"""生成の受付とワーカーの確定用 UoW。job・成果物・キューの操作を同じトランザクションで確定する。"""
 
 	@property
 	@abstractmethod
@@ -22,4 +26,9 @@ class GenerationJobUnitOfWork(UnitOfWork):
 	@property
 	@abstractmethod
 	def generation_queue(self) -> IGenerationQueue:
+		raise NotImplementedError
+
+	@property
+	@abstractmethod
+	def generation_output_repository(self) -> IGenerationOutputRepository:
 		raise NotImplementedError

@@ -13,6 +13,7 @@ from .i_user_subscription_repository import IUserSubscriptionRepository
 from .i_uploaded_pdf_repository import IUploadedPdfRepository
 from .i_uploaded_pdf_storage_repository import IUploadedPdfStorageRepository
 from .i_generation_job_repository import GenerationState, IGenerationJobRepository
+from .i_generation_output_repository import IGenerationOutputRepository
 
 __all__ = [
 	'GlobalFigureHit',
@@ -32,4 +33,5 @@ __all__ = [
 	'IUploadedPdfStorageRepository',
 	'GenerationState',
 	'IGenerationJobRepository',
+	'IGenerationOutputRepository',
 ]

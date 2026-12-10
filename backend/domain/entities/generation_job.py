@@ -4,7 +4,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from domain.errors import DomainError
+from domain.errors import DomainError, GenerationAttemptSupersededError
 from domain.value_objects.generation_job_status import GenerationJobStatus
 from domain.value_objects.generation_kind import GenerationKind
 from domain.value_objects.language_code import LanguageCode
@@ -30,13 +30,17 @@ class InvalidGenerationAttemptError(DomainError):
 class GenerationJob(BaseModel):
 	"""One request to generate a blog post or a translation of a document.
 
-	Every request keeps its own job. ``attempt`` and ``msg_id`` identify the worker attempt
-	and PGMQ message that currently own the job, so updates from stale attempts can be rejected.
+	Every request keeps its own job. Each delivery of its queue message is an attempt, numbered
+	by the delivery count; a later attempt takes the job over, and only the attempt that owns a
+	running job may change it. ``msg_id`` is the PGMQ message carrying the job.
 	"""
 
 	MAX_PROGRESS: ClassVar[int] = 100
+	# Deliveries a generation may use, the first one included, before it fails for good.
+	MAX_ATTEMPTS: ClassVar[int] = 3
 
-	model_config = ConfigDict(frozen=False)
+	# State transitions assign fields, so assignments are validated too (e.g. progress range).
+	model_config = ConfigDict(frozen=False, validate_assignment=True)
 
 	id: uuid.UUID
 	document_id: uuid.UUID
@@ -96,3 +100,46 @@ class GenerationJob(BaseModel):
 	@property
 	def is_in_progress(self) -> bool:
 		return self.status in (GenerationJobStatus.QUEUED, GenerationJobStatus.RUNNING)
+
+	@property
+	def is_finished(self) -> bool:
+		return self.status in (GenerationJobStatus.SUCCEEDED, GenerationJobStatus.FAILED)
+
+	def can_be_taken_by(self, attempt: int) -> bool:
+		"""Whether a delivery numbered ``attempt`` may take the job over."""
+		return not self.is_finished and self.attempt < attempt
+
+	def is_owned_by(self, attempt: int) -> bool:
+		return self.status == GenerationJobStatus.RUNNING and self.attempt == attempt
+
+	def begin_attempt(self, attempt: int) -> None:
+		if not self.can_be_taken_by(attempt):
+			raise GenerationAttemptSupersededError(str(self.id), attempt)
+		self.status = GenerationJobStatus.RUNNING
+		self.attempt = attempt
+		self.started_at = self.started_at or datetime.now(UTC)
+
+	def record_progress(self, attempt: int, progress: int) -> None:
+		self._ensure_owned_by(attempt)
+		self.progress = progress
+
+	def succeed(self, attempt: int) -> None:
+		self._ensure_owned_by(attempt)
+		self.status = GenerationJobStatus.SUCCEEDED
+		self.progress = self.MAX_PROGRESS
+		self.finished_at = datetime.now(UTC)
+
+	def fail(self, attempt: int, code: str, user_message: str) -> None:
+		self._ensure_owned_by(attempt)
+		self.status = GenerationJobStatus.FAILED
+		self.error_code = code
+		self.error_message = user_message
+		self.finished_at = datetime.now(UTC)
+
+	def has_attempts_left(self, attempt: int) -> bool:
+		"""Whether another delivery may follow ``attempt``."""
+		return attempt < self.MAX_ATTEMPTS
+
+	def _ensure_owned_by(self, attempt: int) -> None:
+		if not self.is_owned_by(attempt):
+			raise GenerationAttemptSupersededError(str(self.id), attempt)
