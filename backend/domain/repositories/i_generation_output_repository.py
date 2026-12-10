@@ -12,6 +12,8 @@ class IGenerationOutputRepository(ABC):
 		...
 
 	@abstractmethod
-	async def save_translation(self, job: GenerationJob, object_key: str) -> None:
+	async def save_translation(
+		self, job: GenerationJob, object_key: str, untranslated_pages: list[int] | None = None
+	) -> None:
 		"""Make ``object_key`` the current translated PDF of the job's document and language."""
 		...

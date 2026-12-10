@@ -174,12 +174,14 @@ def test_completed_translation_returns_signed_url(
 	pdf_api: TestClient, db: PgConnection, current_user: CurrentUser, pdf_id: str
 ) -> None:
 	assert current_user.user_id is not None
+	path = f'/api/v1/pdfs/{pdf_id}/artifacts/layout_translation/download'
+	assert pdf_api.get(path).status_code == 404
 	job_id = _insert_finished_job(db, pdf_id, 'translation', 'succeeded', current_user.user_id)
 	object_key = f'translations/{pdf_id}/ja.pdf'
 	with db.cursor() as cur:
 		cur.execute(
-			'INSERT INTO translated_documents (document_id, language, object_key, job_id)'
-			" SELECT id, 'ja', %s, %s FROM documents WHERE public_id = %s",
+			'INSERT INTO translated_documents (document_id, language, object_key, job_id, untranslated_pages)'
+			" SELECT id, 'ja', %s, %s, ARRAY[2, 4] FROM documents WHERE public_id = %s",
 			(object_key, str(job_id), pdf_id),
 		)
 
@@ -191,6 +193,12 @@ def test_completed_translation_returns_signed_url(
 	assert translation_url.params['X-Amz-Expires'] == str(
 		int(UploadedPdf.VIEW_URL_TTL.total_seconds())
 	)
+	download = pdf_api.get(path)
+	assert download.status_code == 200
+	assert httpx.URL(download.json()['url']).path.endswith(object_key)
+	assert download.json()['untranslated_pages'] == [2, 4]
+	current_user.user_id = uuid.uuid4()
+	assert pdf_api.get(path).status_code == 404
 
 
 def test_list_includes_state_of_both_kinds(pdf_api: TestClient, pdf_id: str) -> None:

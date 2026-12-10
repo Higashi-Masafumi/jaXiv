@@ -17,6 +17,10 @@ class GenerationConfig(BaseSettings):
 		),
 	)
 
+	layout_translation_model: str = 'gemini-3.5-flash-lite'
+	layout_translation_requests_per_minute: int = Field(default=15, gt=0)
+	layout_translation_base_url: str = 'https://generativelanguage.googleapis.com/v1beta/openai/'
+
 	worker_visibility_timeout_seconds: int = Field(
 		default=300,
 		description='How long a delivered message stays hidden before another worker may take it',

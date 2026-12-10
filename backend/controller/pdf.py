@@ -11,7 +11,11 @@ from application.usecase import (
 	RegisterUploadedPdfUseCase,
 	RequestGenerationUseCase,
 )
-from controller.schemas.generation import GenerationDetailSchema, GenerationRequestSchema
+from controller.schemas.generation import (
+	GenerationDetailSchema,
+	GenerationRequestSchema,
+	LayoutTranslationDownload,
+)
 from controller.schemas.uploaded_pdf import (
 	PaginatedUploadedPdfResponseSchema,
 	UploadedPdfDetailResponseSchema,
@@ -81,6 +85,21 @@ async def get_my_pdf(
 ) -> UploadedPdfDetailResponseSchema:
 	result = await get_my_uploaded_pdf.execute(pdf_id=path_params.pdf_id, owner_id=UserId(user_id))
 	return UploadedPdfDetailResponseSchema.from_result(result)
+
+
+@router.get(
+	'/{pdf_id}/artifacts/layout_translation/download',
+	responses={404: {'description': 'PDF or completed translation not found'}},
+)
+async def download_layout_translation(
+	path_params: Annotated[UploadedPdfPathParams, PathParam()],
+	user_id: Annotated[uuid.UUID, Depends(get_required_user_id)],
+	get_my_uploaded_pdf: Annotated[GetMyUploadedPdfUseCase, Depends(get_get_my_uploaded_pdf)],
+) -> LayoutTranslationDownload:
+	result = await get_my_uploaded_pdf.download_translation(
+		pdf_id=path_params.pdf_id, owner_id=UserId(user_id)
+	)
+	return LayoutTranslationDownload(url=result.url, untranslated_pages=result.untranslated_pages)
 
 
 @router.post(

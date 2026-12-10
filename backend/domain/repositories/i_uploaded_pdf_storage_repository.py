@@ -12,6 +12,11 @@ class IUploadedPdfStorageRepository(ABC):
 		...
 
 	@abstractmethod
+	async def download(self, object_key: str, file_path: Path) -> None:
+		"""Download a private file directly to the worker."""
+		...
+
+	@abstractmethod
 	async def create_signed_url(self, object_key: str, expires_in: timedelta) -> str:
 		"""Return a URL that opens the object until ``expires_in`` has passed."""
 		...

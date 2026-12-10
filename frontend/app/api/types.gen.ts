@@ -403,6 +403,22 @@ export type HttpValidationError = {
 }
 
 /**
+ * LayoutTranslationDownload
+ */
+export type LayoutTranslationDownload = {
+  /**
+   * Url
+   */
+  url: string
+  /**
+   * Untranslated Pages
+   *
+   * One-based pages with untranslated paragraphs
+   */
+  untranslated_pages: Array<number>
+}
+
+/**
  * MySubscriptionResponse
  */
 export type MySubscriptionResponse = {
@@ -1591,6 +1607,42 @@ export type GetMyPdfApiV1PdfsPdfIdGetResponses = {
 
 export type GetMyPdfApiV1PdfsPdfIdGetResponse =
   GetMyPdfApiV1PdfsPdfIdGetResponses[keyof GetMyPdfApiV1PdfsPdfIdGetResponses]
+
+export type DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetData =
+  {
+    body?: never
+    path: {
+      pdf_id: PdfPaperId
+    }
+    query?: never
+    url: '/api/v1/pdfs/{pdf_id}/artifacts/layout_translation/download'
+  }
+
+export type DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetErrors =
+  {
+    /**
+     * PDF or completed translation not found
+     */
+    404: unknown
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError
+  }
+
+export type DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetError =
+  DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetErrors[keyof DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetErrors]
+
+export type DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetResponses =
+  {
+    /**
+     * Successful Response
+     */
+    200: LayoutTranslationDownload
+  }
+
+export type DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetResponse =
+  DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetResponses[keyof DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetResponses]
 
 export type RequestGenerationApiV1PdfsPdfIdJobsPostData = {
   body: GenerationRequestSchema

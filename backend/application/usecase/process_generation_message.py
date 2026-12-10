@@ -106,5 +106,7 @@ class ProcessGenerationMessageUseCase:
 			if isinstance(result, BlogOutput):
 				await uow.generation_output_repository.save_blog_post(job, result.content)
 			else:
-				await uow.generation_output_repository.save_translation(job, result.object_key)
+				await uow.generation_output_repository.save_translation(
+					job, result.object_key, result.untranslated_pages
+				)
 			await uow.generation_queue.delete(received.msg_id)
