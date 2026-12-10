@@ -20,7 +20,8 @@ class FailureAction(Enum):
 
 
 class GenerationAttemptPolicy:
-	"""Rules for one attempt of a generation: whether to run it, and how a failure ends."""
+	"""Rules for one attempt of a generation: whether a delivery may run it, and whether a
+	failure is retried or ends the generation."""
 
 	ATTEMPTS_EXHAUSTED: ClassVar[tuple[str, str]] = (
 		'attempts_exhausted',
@@ -36,17 +37,27 @@ class GenerationAttemptPolicy:
 	)
 
 	@classmethod
-	def start(
+	def take_over_job_for_delivery(
 		cls, job: GenerationJob | None, attempt: int, handler_available: bool
 	) -> DeliveryAction:
-		"""Take the job over for ``attempt``, or fail it on arrival when it cannot run."""
+		"""Make the delivery numbered ``attempt`` the owner of the job, unless it should not run.
+
+		- The job is gone or already finished: the message is stale and can be dropped.
+		- A later delivery already owns the job: the message is now theirs to settle.
+		- Earlier deliveries kept stopping without a result (e.g. the worker died), and this
+		  delivery is past the attempt limit: give up with a reason the owner can read.
+		- No handler serves this kind: it cannot run anywhere, so fail it with a reason.
+		"""
+		# The job is gone or already finished.
 		if job is None or job.is_finished:
 			return DeliveryAction.DISCARD
-		if not job.can_be_taken_by(attempt):
+		owned_by_a_later_delivery = not job.can_be_taken_by(attempt)
+		if owned_by_a_later_delivery:
 			return DeliveryAction.LEAVE
+
 		job.begin_attempt(attempt)
-		# Earlier deliveries stopped without a result (e.g. the worker died) too many times.
-		if attempt > GenerationJob.MAX_ATTEMPTS:
+		past_the_attempt_limit = attempt > GenerationJob.MAX_ATTEMPTS
+		if past_the_attempt_limit:
 			job.fail(attempt, *cls.ATTEMPTS_EXHAUSTED)
 			return DeliveryAction.FAILED
 		if not handler_available:
@@ -55,15 +66,23 @@ class GenerationAttemptPolicy:
 		return DeliveryAction.PROCESS
 
 	@classmethod
-	def settle_failure(cls, job: GenerationJob, attempt: int, error: Exception) -> FailureAction:
-		"""Retry a transient failure while attempts are left; otherwise fail the job with its
-		reason. Errors a handler did not classify count as transient."""
-		failure = (
+	def retry_or_fail_after_error(
+		cls, job: GenerationJob, attempt: int, error: Exception
+	) -> FailureAction:
+		"""Decide what an error raised by the handler means for the generation.
+
+		Handlers classify their failures as retryable or permanent; anything else (a bug, an
+		unexpected exception) is treated as a transient failure with a generic message. A
+		transient failure is retried while the attempt limit allows another delivery;
+		otherwise the job fails with the reason, so the owner sees why.
+		"""
+		classified_error = (
 			error
 			if isinstance(error, GenerationFailedError)
 			else RetryableGenerationError(*cls.UNEXPECTED)
 		)
-		if isinstance(failure, RetryableGenerationError) and job.has_attempts_left(attempt):
+		is_transient = isinstance(classified_error, RetryableGenerationError)
+		if is_transient and job.has_attempts_left(attempt):
 			return FailureAction.RETRY
-		job.fail(attempt, failure.code, failure.user_message)
+		job.fail(attempt, classified_error.code, classified_error.user_message)
 		return FailureAction.FAILED

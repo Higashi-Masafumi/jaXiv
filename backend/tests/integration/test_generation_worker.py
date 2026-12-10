@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from psycopg2.extensions import connection as PgConnection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from application.services import GenerationAttemptKeeper
+from application.services import RunningGenerationAttemptService
 from application.usecase import ProcessGenerationMessageUseCase
 from domain.errors import (
 	GenerationAttemptSupersededError,
@@ -115,7 +115,7 @@ def _worker(
 		process_message=ProcessGenerationMessageUseCase(
 			generation_job_unit_of_work=unit_of_work,
 			handlers=handlers,
-			attempt_keeper=GenerationAttemptKeeper(
+			running_attempt_service=RunningGenerationAttemptService(
 				generation_job_unit_of_work=unit_of_work,
 				visibility_timeout=visibility_timeout,
 				heartbeat_interval=heartbeat_interval,
@@ -404,12 +404,12 @@ def test_out_of_range_progress_does_not_corrupt_the_job(
 	assert pdf_api.get(f'/api/v1/pdfs/{pdf_id}').status_code == 200
 
 
-def test_keeper_stops_its_heartbeat_before_returning(
+def test_visibility_extension_stops_before_the_block_returns(
 	pdf_api: TestClient, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
 	"""Otherwise a late heartbeat could overwrite the retry delay set right after."""
 	_, generation_id = _accept(pdf_api)
-	keeper = GenerationAttemptKeeper(
+	running_attempt_service = RunningGenerationAttemptService(
 		generation_job_unit_of_work=lambda: PostgresGenerationJobUnitOfWork(
 			session_factory=session_factory
 		),
@@ -426,7 +426,9 @@ def test_keeper_stops_its_heartbeat_before_returning(
 			job.begin_attempt(1)
 			await repository.save(job)
 			await session.commit()
-		async with keeper.keep(msg_id=1, job_id=uuid.UUID(generation_id), attempt=1):
+		async with running_attempt_service.extend_visibility_while_running(
+			msg_id=1, job_id=uuid.UUID(generation_id), attempt=1
+		):
 			await asyncio.sleep(0.05)
 		return [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
 

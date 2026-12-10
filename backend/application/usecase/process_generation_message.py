@@ -1,7 +1,8 @@
+import functools
 from collections.abc import Callable
 from datetime import timedelta
 
-from application.services import GenerationAttemptKeeper
+from application.services import RunningGenerationAttemptService
 from application.unit_of_works import GenerationJobUnitOfWork
 from domain.errors import GenerationAttemptSupersededError, UploadedPdfNotFoundError
 from domain.gateways import (
@@ -17,32 +18,33 @@ from domain.services import DeliveryAction, FailureAction, GenerationAttemptPoli
 class ProcessGenerationMessageUseCase:
 	"""Run one delivery of a generation message and commit its outcome at most once.
 
-	1. Start: take the job over for this attempt (or drop / leave the message), in a short
-	   transaction holding the job's row lock.
-	2. Run: the handler works outside any transaction while the keeper holds the message.
-	3. Finish: if this attempt still owns the job, record the result or failure and settle
-	   the message, again in one short locked transaction.
+	The delivery count (``read_ct``) numbers the attempt. Taking the job over and recording the
+	outcome each happen in a short transaction holding the job's row lock; the handler runs in
+	between, outside any transaction.
 	"""
 
 	def __init__(
 		self,
 		generation_job_unit_of_work: Callable[[], GenerationJobUnitOfWork],
 		handlers: list[IGenerationHandler],
-		attempt_keeper: GenerationAttemptKeeper,
+		running_attempt_service: RunningGenerationAttemptService,
 		retry_delay: timedelta,
 	):
 		self._generation_job_unit_of_work = generation_job_unit_of_work
 		self._handlers = {handler.kind: handler for handler in handlers}
-		self._attempt_keeper = attempt_keeper
+		self._running_attempt_service = running_attempt_service
 		self._retry_delay = retry_delay
 
 	async def execute(self, received: ReceivedGenerationMessage) -> None:
 		job_id = received.message.generation_id
 		attempt = received.read_ct
 
+		# --------------------------------------------------------------
+		# 1. Take the job over for this delivery, or settle the message
+		# --------------------------------------------------------------
 		async with self._generation_job_unit_of_work() as uow:
 			job = await uow.generation_job_repository.lock(job_id)
-			action = GenerationAttemptPolicy.start(
+			action = GenerationAttemptPolicy.take_over_job_for_delivery(
 				job, attempt, handler_available=job is not None and job.kind in self._handlers
 			)
 			if action is DeliveryAction.LEAVE:
@@ -59,33 +61,46 @@ class ProcessGenerationMessageUseCase:
 			if uploaded_pdf is None:
 				raise UploadedPdfNotFoundError(str(received.message.pdf_id))
 
+		# --------------------------------------------------------------
+		# 2. Run the handler outside any transaction, holding the message
+		# --------------------------------------------------------------
 		result: GenerationOutput | Exception
 		try:
-			async with self._attempt_keeper.keep(received.msg_id, job_id, attempt) as report:
+			async with self._running_attempt_service.extend_visibility_while_running(
+				received.msg_id, job_id, attempt
+			):
 				result = await self._handlers[job.kind].generate(
-					GenerationRequest(job=job, uploaded_pdf=uploaded_pdf, attempt=attempt), report
+					GenerationRequest(job=job, uploaded_pdf=uploaded_pdf, attempt=attempt),
+					functools.partial(
+						self._running_attempt_service.record_progress, job_id, attempt
+					),
 				)
 		except GenerationAttemptSupersededError:
 			return
-		# The worker's boundary: whatever a handler raises is settled by the policy.
+		# The worker's boundary: whatever a handler raises is judged by the policy below.
 		except Exception as error:
 			result = error
 
+		# --------------------------------------------------------------
+		# 3. Record the outcome, if this attempt still owns the job
+		# --------------------------------------------------------------
 		async with self._generation_job_unit_of_work() as uow:
 			job = await uow.generation_job_repository.lock(job_id)
 			# A later delivery took over (or the job is gone): this attempt changes nothing.
 			if job is None or not job.is_owned_by(attempt):
 				return
+
 			if isinstance(result, Exception):
-				if (
-					GenerationAttemptPolicy.settle_failure(job, attempt, result)
-					is FailureAction.RETRY
-				):
+				failure_action = GenerationAttemptPolicy.retry_or_fail_after_error(
+					job, attempt, result
+				)
+				if failure_action is FailureAction.RETRY:
 					await uow.generation_queue.hide(received.msg_id, self._retry_delay)
 					return
 				await uow.generation_job_repository.save(job)
 				await uow.generation_queue.delete(received.msg_id)
 				return
+
 			job.succeed(attempt)
 			await uow.generation_job_repository.save(job)
 			if isinstance(result, BlogOutput):
