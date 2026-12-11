@@ -7,8 +7,10 @@ from domain.repositories import (
 	IUploadedPdfRepository,
 	IUploadedPdfStorageRepository,
 )
+from domain.services.blog_read_policy import BlogReadPolicy
+from domain.value_objects.blog_reader import BlogReader
 from domain.value_objects.blog_generation_attempt import BlogGenerationAttempt
-from domain.value_objects import GenerationKind, LanguageCode, UserId
+from domain.value_objects import GenerationKind, LanguageCode
 
 
 class PublishedPdfBlog(BaseModel):
@@ -32,7 +34,7 @@ class PrivatePdfBlogAssets:
 		self._jobs = jobs
 
 	async def find_published_blog_for_reader(
-		self, paper_id: str, user_id: UserId | None
+		self, paper_id: str, reader: BlogReader
 	) -> PublishedPdfBlog | None:
 		"""Return None for legacy articles whose assets have no generation attempt."""
 		if not paper_id.startswith('pdf-'):
@@ -40,7 +42,7 @@ class PrivatePdfBlogAssets:
 		pdf = await self._pdfs.find_by_public_id(paper_id)
 		if pdf is None:
 			return None
-		if pdf.owner_id != user_id:
+		if not BlogReadPolicy.is_owner(reader, pdf.owner_id):
 			raise UploadedPdfNotFoundError(paper_id)
 		state = await self._jobs.find_latest_state(
 			pdf.id, GenerationKind.BLOG, LanguageCode(LanguageCode.JAPANESE)

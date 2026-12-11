@@ -183,12 +183,12 @@ class ChatWithPaperUseCase:
 						query = tu.input.get('query', '')
 						if tu.name == 'textSearch':
 							text_result = await self._rag_text.execute(
-								paper_id, query, user_id=auth_user.user_id
+								paper_id, query, reader=auth_user.user_id
 							)
 							result_content = text_result.model_dump()
 						elif tu.name == 'imageSearch':
 							image_result = await self._rag_image.execute(
-								paper_id, query, user_id=auth_user.user_id
+								paper_id, query, reader=auth_user.user_id
 							)
 							result_content = image_result.model_dump()
 						else:

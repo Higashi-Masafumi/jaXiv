@@ -5,7 +5,7 @@ from logging import getLogger
 from pathlib import Path
 
 from application.unit_of_works import BlogPostUnitOfWork
-from domain.value_objects.blog_generation_quota import BlogGenerationQuota
+from domain.services.blog_generation_quota import BlogGenerationQuota
 from domain.entities.auth_user import AuthUser
 from domain.entities.blog import BlogPost
 from domain.value_objects.blog_source_type import BlogSourceType
@@ -61,11 +61,10 @@ class GenerateBlogPostFromPdfUseCase:
 				await uow.generation_job_repository.lock_user_admission(auth_user.user_id)
 				admitted_at = datetime.now(UTC)
 				limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
-				quota = BlogGenerationQuota(admitted_at=admitted_at, limit=limit)
 				count = await uow.generation_job_repository.count_monthly_slots_since(
-					auth_user.user_id, quota.month_start
+					auth_user.user_id, BlogGenerationQuota.month_start(admitted_at)
 				)
-				quota.ensure_slot_available(count)
+				BlogGenerationQuota.ensure_slot_available(limit, count)
 				source_url: str | None
 				try:
 					source_url = await self._figure_storage_repository.upload_pdf(

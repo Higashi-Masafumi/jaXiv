@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from pydantic import BaseModel
 
 from domain.entities.auth_user import AuthUser
+from domain.services.blog_generation_quota import BlogGenerationQuota
 from domain.repositories import IBlogPostRepository, IGenerationJobRepository, IUsageRepository
 
 
@@ -24,7 +25,7 @@ class GetMyGenerationCountUseCase:
 		self._generation_jobs = generation_jobs
 
 	async def execute(self, auth_user: AuthUser) -> GenerationCount:
-		month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+		month_start = BlogGenerationQuota.month_start(datetime.now(UTC))
 		limit = await self._usage_repo.get_blog_monthly_limit(auth_user)
 		monthly = await self._generation_jobs.count_monthly_slots_since(
 			auth_user.user_id, since=month_start

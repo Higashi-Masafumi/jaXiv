@@ -10,6 +10,7 @@ from sse_starlette import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
 from domain.entities.auth_user import AuthUser
+from domain.value_objects.blog_reader import AnonymousBlogReader, BlogReader
 from domain.value_objects.user_id import UserId
 
 from application.usecase import (
@@ -155,20 +156,26 @@ async def generate_blog_stream(
 	return EventSourceResponse(run_workflow(), ping=10)
 
 
+def _get_blog_reader(
+	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)],
+) -> BlogReader:
+	return AnonymousBlogReader.ANONYMOUS if user_id is None else UserId(user_id)
+
+
 @router.post('/{paper_id}/rag/text', response_model=RagSearchTextResponseSchema)
 async def rag_search_text(
 	response: Response,
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	body: RagSearchRequestSchema,
 	use_case: Annotated[RagSearchTextUseCase, Depends(get_rag_search_text_use_case)],
-	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)] = None,
+	reader: Annotated[BlogReader, Depends(_get_blog_reader)],
 ) -> RagSearchTextResponseSchema:
 	response.headers['Cache-Control'] = 'private, no-store'
 	result = await use_case.execute(
 		paper_id=paper_id,
 		query=body.query,
 		limit=body.limit,
-		user_id=UserId(user_id) if user_id else None,
+		reader=reader,
 	)
 	return RagSearchTextResponseSchema.from_result(result)
 
@@ -179,14 +186,14 @@ async def rag_search_image(
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	body: RagSearchRequestSchema,
 	use_case: Annotated[RagSearchImageUseCase, Depends(get_rag_search_image_use_case)],
-	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)] = None,
+	reader: Annotated[BlogReader, Depends(_get_blog_reader)],
 ) -> RagSearchImageResponseSchema:
 	response.headers['Cache-Control'] = 'private, no-store'
 	result = await use_case.execute(
 		paper_id=paper_id,
 		query=body.query,
 		limit=body.limit,
-		user_id=UserId(user_id) if user_id else None,
+		reader=reader,
 	)
 	return RagSearchImageResponseSchema.from_result(result)
 
@@ -196,9 +203,9 @@ async def get_blog(
 	response: Response,
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	get_blog_post: Annotated[GetBlogPostUseCase, Depends(get_get_blog_post)],
-	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)] = None,
+	reader: Annotated[BlogReader, Depends(_get_blog_reader)],
 ) -> BlogPostResponseSchema:
-	blog_post = await get_blog_post.execute(paper_id, UserId(user_id) if user_id else None)
+	blog_post = await get_blog_post.execute(paper_id, reader)
 	if blog_post is None:
 		raise HTTPException(status_code=404, detail=f'Blog post for {paper_id} not found.')
 	if blog_post.source_type.is_pdf:

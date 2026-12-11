@@ -1,7 +1,8 @@
 from application.services.private_pdf_blog_assets import PrivatePdfBlogAssets
 from domain.entities.blog import BlogPost
+from domain.services.blog_read_policy import BlogReadPolicy
 from domain.repositories import IBlogPostRepository
-from domain.value_objects.user_id import UserId
+from domain.value_objects.blog_reader import BlogReader
 
 
 class GetBlogPostUseCase:
@@ -13,14 +14,14 @@ class GetBlogPostUseCase:
 		self._blog_post_repository = blog_post_repository
 		self._private_pdf_blog_assets = private_pdf_blog_assets
 
-	async def execute(self, paper_id: str, user_id: UserId | None = None) -> BlogPost | None:
+	async def execute(self, paper_id: str, reader: BlogReader) -> BlogPost | None:
 		post = await self._blog_post_repository.find_by_paper_id(paper_id)
-		if post is None or not post.source_type.is_pdf:
-			return post
-		if user_id is None or post.user_id != user_id:
+		if post is None or not BlogReadPolicy.can_read_article(post, reader):
 			return None
+		if not post.source_type.is_pdf:
+			return post
 		published = await self._private_pdf_blog_assets.find_published_blog_for_reader(
-			paper_id, user_id
+			paper_id, reader
 		)
 		if published is None:
 			return post

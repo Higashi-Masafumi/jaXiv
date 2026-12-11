@@ -1,7 +1,7 @@
 from pydantic import BaseModel, ConfigDict
 
 from application.services.private_pdf_blog_assets import PrivatePdfBlogAssets
-from domain.value_objects.user_id import UserId
+from domain.value_objects.blog_reader import BlogReader
 from domain.gateways.i_query_embedding_gateway import IQueryEmbeddingGateway
 from domain.repositories.i_text_chunk_repository import ITextChunkRepository
 from domain.value_objects.blog_paper_id import BlogPaperId
@@ -35,12 +35,13 @@ class RagSearchTextUseCase:
 		self,
 		paper_id: str,
 		query: str,
+		*,
+		reader: BlogReader,
 		limit: int = 5,
-		user_id: UserId | None = None,
 	) -> RagSearchTextResult:
 		blog_paper_id = BlogPaperId.from_raw(paper_id)
 		published = await self._private_pdf_blog_assets.find_published_blog_for_reader(
-			paper_id, user_id
+			paper_id, reader
 		)
 		emb = await self._query_embedding.embed_query(query, 'bge')
 		chunks = await self._text_chunk_repository.query(
