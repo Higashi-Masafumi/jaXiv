@@ -7,7 +7,7 @@ import pytest
 from domain.errors import PermanentGenerationError
 from infrastructure.generation.layout_translation import (
 	inspect_source,
-	read_layout_result,
+	require_translated_body,
 	validate_translation,
 )
 from tests.pdf_samples import image_only_pdf
@@ -38,7 +38,7 @@ def test_translation_rejects_missing_pages(tmp_path: Path) -> None:
 	assert failure.value.code == 'page_mismatch'
 
 
-def test_layout_result_reports_only_pages_with_failed_paragraphs(tmp_path: Path) -> None:
+def test_layout_result_accepts_partial_translation(tmp_path: Path) -> None:
 	zstandard = pytest.importorskip('zstandard')
 	part = tmp_path / 'source' / 'part-0000'
 	part.mkdir(parents=True)
@@ -71,4 +71,13 @@ def test_layout_result_reports_only_pages_with_failed_paragraphs(tmp_path: Path)
 		zstandard.ZstdCompressor().compress(json.dumps(outcomes).encode())
 	)
 
-	assert read_layout_result(tmp_path) == [2]
+	require_translated_body(tmp_path)
+
+
+def test_layout_result_rejects_missing_body_translation(tmp_path: Path) -> None:
+	pytest.importorskip('zstandard')
+
+	with pytest.raises(PermanentGenerationError) as failure:
+		require_translated_body(tmp_path)
+
+	assert failure.value.code == 'missing_body_translation'

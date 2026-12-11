@@ -387,9 +387,6 @@ class TranslatedDocumentModel(SQLModel, table=True):
 		),
 		description='Succeeded translation job that produced this PDF',
 	)
-	untranslated_pages: list[int] = Field(
-		default_factory=list, sa_column=Column(ARRAY(Integer), nullable=False, server_default='{}')
-	)
 	created_at: datetime = Field(
 		sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 	)

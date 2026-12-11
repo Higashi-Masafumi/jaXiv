@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from domain.entities.generation_job import GenerationJob
 from domain.entities.uploaded_pdf import UploadedPdf
@@ -38,7 +38,6 @@ class TranslationOutput(BaseModel):
 	model_config = ConfigDict(frozen=True)
 
 	object_key: str
-	untranslated_pages: list[int] = Field(default_factory=list)
 
 
 GenerationOutput = BlogOutput | TranslationOutput

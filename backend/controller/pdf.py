@@ -99,7 +99,7 @@ async def download_layout_translation(
 	result = await get_my_uploaded_pdf.download_translation(
 		pdf_id=path_params.pdf_id, owner_id=UserId(user_id)
 	)
-	return LayoutTranslationDownload(url=result.url, untranslated_pages=result.untranslated_pages)
+	return LayoutTranslationDownload(url=result.url)
 
 
 @router.post(

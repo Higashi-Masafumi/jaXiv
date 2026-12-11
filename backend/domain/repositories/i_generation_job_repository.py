@@ -2,7 +2,7 @@ import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from domain.entities.generation_job import GenerationJob
 from domain.value_objects.generation_kind import GenerationKind
@@ -18,7 +18,6 @@ class GenerationState(BaseModel):
 	job: GenerationJob
 	blog_post_id: uuid.UUID | None = None
 	translation_object_key: str | None = None
-	untranslated_pages: list[int] = Field(default_factory=list)
 
 
 class IGenerationJobRepository(ABC):

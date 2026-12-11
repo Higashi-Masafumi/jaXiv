@@ -410,12 +410,6 @@ export type LayoutTranslationDownload = {
    * Url
    */
   url: string
-  /**
-   * Untranslated Pages
-   *
-   * One-based pages with untranslated paragraphs
-   */
-  untranslated_pages: Array<number>
 }
 
 /**

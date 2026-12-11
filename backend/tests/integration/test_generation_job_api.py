@@ -180,8 +180,8 @@ def test_completed_translation_returns_signed_url(
 	object_key = f'translations/{pdf_id}/ja.pdf'
 	with db.cursor() as cur:
 		cur.execute(
-			'INSERT INTO translated_documents (document_id, language, object_key, job_id, untranslated_pages)'
-			" SELECT id, 'ja', %s, %s, ARRAY[2, 4] FROM documents WHERE public_id = %s",
+			'INSERT INTO translated_documents (document_id, language, object_key, job_id)'
+			" SELECT id, 'ja', %s, %s FROM documents WHERE public_id = %s",
 			(object_key, str(job_id), pdf_id),
 		)
 
@@ -196,7 +196,6 @@ def test_completed_translation_returns_signed_url(
 	download = pdf_api.get(path)
 	assert download.status_code == 200
 	assert httpx.URL(download.json()['url']).path.endswith(object_key)
-	assert download.json()['untranslated_pages'] == [2, 4]
 	current_user.user_id = uuid.uuid4()
 	assert pdf_api.get(path).status_code == 404
 

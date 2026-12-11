@@ -19,7 +19,6 @@ class UploadedPdfWithViewUrl(BaseModel):
 
 class UploadedPdfTranslationDownload(BaseModel):
 	url: str
-	untranslated_pages: list[int]
 
 
 class GetMyUploadedPdfUseCase:
@@ -62,7 +61,7 @@ class GetMyUploadedPdfUseCase:
 		url = await self._storage.create_signed_url(
 			state.translation_object_key, UploadedPdf.VIEW_URL_TTL
 		)
-		return UploadedPdfTranslationDownload(url=url, untranslated_pages=state.untranslated_pages)
+		return UploadedPdfTranslationDownload(url=url)
 
 	async def _find_owned_pdf(self, pdf_id: PdfPaperId, owner_id: UserId) -> UploadedPdf:
 		uploaded_pdf = await self._uploaded_pdf_repository.find_by_owner(

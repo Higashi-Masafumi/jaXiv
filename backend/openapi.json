@@ -1976,20 +1976,11 @@
           "url": {
             "type": "string",
             "title": "Url"
-          },
-          "untranslated_pages": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "title": "Untranslated Pages",
-            "description": "One-based pages with untranslated paragraphs"
           }
         },
         "type": "object",
         "required": [
-          "url",
-          "untranslated_pages"
+          "url"
         ],
         "title": "LayoutTranslationDownload"
       },

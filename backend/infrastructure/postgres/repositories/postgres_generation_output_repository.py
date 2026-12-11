@@ -32,14 +32,11 @@ class PostgresGenerationOutputRepository(IGenerationOutputRepository):
 			)
 		)
 
-	async def save_translation(
-		self, job: GenerationJob, object_key: str, untranslated_pages: list[int] | None = None
-	) -> None:
+	async def save_translation(self, job: GenerationJob, object_key: str) -> None:
 		stmt = pg_insert(TranslatedDocumentModel).values(
 			document_id=job.document_id,
 			language=job.language.root,
 			object_key=object_key,
-			untranslated_pages=untranslated_pages or [],
 			job_id=job.id,
 		)
 		await self._session.execute(
@@ -48,7 +45,6 @@ class PostgresGenerationOutputRepository(IGenerationOutputRepository):
 				set_={
 					'object_key': stmt.excluded.object_key,
 					'job_id': stmt.excluded.job_id,
-					'untranslated_pages': stmt.excluded.untranslated_pages,
 				},
 			)
 		)

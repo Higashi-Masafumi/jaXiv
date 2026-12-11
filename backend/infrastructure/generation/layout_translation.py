@@ -109,7 +109,7 @@ class LayoutTranslationHandler(IGenerationHandler):
 			await self._storage.download(request.uploaded_pdf.object_key, source)
 			await report_progress(5)
 			page_sizes = await asyncio.to_thread(inspect_source, source)
-			translated, warnings = await self.translate(source, work, report_progress)
+			translated = await self.translate(source, work, report_progress)
 			await asyncio.to_thread(validate_translation, translated, page_sizes)
 			await report_progress(95)
 			key = (
@@ -117,11 +117,9 @@ class LayoutTranslationHandler(IGenerationHandler):
 				f'{request.attempt}-{uuid.uuid4()}.pdf'
 			)
 			await self._storage.save(key, translated)
-			return TranslationOutput(object_key=key, untranslated_pages=warnings)
+			return TranslationOutput(object_key=key)
 
-	async def translate(
-		self, source: Path, work: Path, report_progress: ProgressReporter
-	) -> tuple[Path, list[int]]:
+	async def translate(self, source: Path, work: Path, report_progress: ProgressReporter) -> Path:
 		from babeldoc.format.pdf.high_level import async_translate
 		from babeldoc.format.pdf.translation_config import TranslationConfig, WatermarkOutputMode
 		from babeldoc.translator.translator import OpenAITranslator, set_translate_rate_limiter
@@ -191,8 +189,8 @@ class LayoutTranslationHandler(IGenerationHandler):
 							translator.completion_token_count.value,
 						)
 						if result.mono_pdf_path is not None:
-							warnings = await asyncio.to_thread(read_layout_result, work / 'capture')
-							return result.mono_pdf_path, warnings
+							await asyncio.to_thread(require_translated_body, work / 'capture')
+							return result.mono_pdf_path
 		finally:
 			translator.client.close()
 		raise PermanentGenerationError('missing_translation', 'No translated PDF was produced.')
@@ -218,11 +216,9 @@ def validate_translation(path: Path, page_sizes: list[tuple[float, float]]) -> N
 		) from error
 
 
-def read_layout_result(capture: Path) -> list[int]:
+def require_translated_body(capture: Path) -> None:
 	from zstandard import ZstdDecompressor
 
-	warnings: set[int] = set()
-	translated_body = False
 	for part in capture.glob('*/part-*/typesetting.json.zst'):
 		with part.open('rb') as compressed, ZstdDecompressor().stream_reader(compressed) as stream:
 			for page in ijson.items(stream, 'pages.item'):
@@ -230,11 +226,6 @@ def read_layout_result(capture: Path) -> list[int]:
 					outcome = paragraph.get('typesetting_outcome')
 					if isinstance(outcome, dict):
 						outcome = next(iter(outcome), None)
-					translation = paragraph.get('translation_outcome') or {}
-					passthrough = translation.get('Passthrough', {}).get('reason')
-					translation_failed = isinstance(passthrough, dict) and 'Failed' in passthrough
-					if translation_failed or outcome in ('ExhaustedNoFit', 'PartialRenderFailed'):
-						warnings.add(page['page_number'] + 1)
 					origin = paragraph['origin']
 					text_role = (
 						origin.get('DocumentText', {}).get('layout_role')
@@ -246,9 +237,7 @@ def read_layout_result(capture: Path) -> list[int]:
 						and text_role == 'LlmBody'
 						and any('\u3041' <= char <= '\u30fa' for char in paragraph['unicode'])
 					):
-						translated_body = True
-	if not translated_body:
-		raise PermanentGenerationError(
-			'missing_body_translation', 'No Japanese body text was produced.'
-		)
-	return sorted(warnings)
+						return
+	raise PermanentGenerationError(
+		'missing_body_translation', 'No Japanese body text was produced.'
+	)

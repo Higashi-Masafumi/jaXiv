@@ -12,9 +12,6 @@ from domain.value_objects import GenerationKind
 
 class LayoutTranslationDownload(BaseModel):
 	url: str
-	untranslated_pages: list[int] = Field(
-		description='One-based pages with untranslated paragraphs'
-	)
 
 
 class GenerationRequestSchema(BaseModel):

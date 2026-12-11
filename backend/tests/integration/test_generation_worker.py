@@ -84,7 +84,6 @@ class FakeHandler(IGenerationHandler):
 			return BlogOutput(content=f'# blog from attempt {request.attempt}')
 		return TranslationOutput(
 			object_key=f'translations/{request.job.id}/attempt-{request.attempt}.pdf',
-			untranslated_pages=[2],
 		)
 
 
@@ -364,7 +363,7 @@ def test_kind_without_a_handler_fails_permanently(
 		('blog', 'SELECT count(*) FROM blog_posts'),
 		(
 			'translation',
-			'SELECT count(*) FROM translated_documents WHERE untranslated_pages = ARRAY[2]',
+			'SELECT count(*) FROM translated_documents',
 		),
 	],
 )
@@ -404,14 +403,14 @@ def test_translation_worker_stores_private_pdf(
 
 	async def translate(
 		self: LayoutTranslationHandler, source: Path, work: Path, report_progress: ProgressReporter
-	) -> tuple[Path, list[int]]:
+	) -> Path:
 		assert source.read_bytes().startswith(b'%PDF')
 		path = work / 'translated.pdf'
 		with pymupdf.open(source) as original, pymupdf.open() as translated:
 			page = translated.new_page(width=original[0].rect.width, height=original[0].rect.height)
 			page.insert_text((72, 72), '日本語の本文', fontname='japan')
 			translated.save(path)
-		return path, [1]
+		return path
 
 	monkeypatch.setattr(LayoutTranslationHandler, 'translate', translate)
 	handler = LayoutTranslationHandler(S3UploadedPdfStorageRepository(private_bucket), '', '', '')
@@ -419,7 +418,6 @@ def test_translation_worker_stores_private_pdf(
 
 	response = pdf_api.get(f'/api/v1/pdfs/{pdf_id}/artifacts/layout_translation/download')
 	assert response.status_code == 200
-	assert response.json()['untranslated_pages'] == [1]
 	download = httpx.get(response.json()['url'])
 	assert download.status_code == 200
 	with pymupdf.open(stream=download.content) as document:
