@@ -1165,6 +1165,52 @@
         }
       }
     },
+    "/api/v1/pdfs/{pdf_id}/artifacts/layout_translation/download": {
+      "get": {
+        "summary": "Download Layout Translation",
+        "operationId": "download_layout_translation_api_v1_pdfs__pdf_id__artifacts_layout_translation_download_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pdf_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PdfPaperId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayoutTranslationDownload"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PDF or completed translation not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pdfs/{pdf_id}/jobs": {
       "post": {
         "summary": "Request Generation",
@@ -1924,6 +1970,19 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LayoutTranslationDownload": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "LayoutTranslationDownload"
       },
       "MySubscriptionResponse": {
         "properties": {

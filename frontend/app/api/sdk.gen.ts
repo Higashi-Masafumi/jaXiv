@@ -18,6 +18,9 @@ import type {
   DeleteChatThreadApiV1ChatThreadsThreadIdDeleteData,
   DeleteChatThreadApiV1ChatThreadsThreadIdDeleteErrors,
   DeleteChatThreadApiV1ChatThreadsThreadIdDeleteResponses,
+  DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetData,
+  DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetErrors,
+  DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetResponses,
   GenerateBlogAdminApiV1BlogAdminArxivArxivPaperIdPostData,
   GenerateBlogAdminApiV1BlogAdminArxivArxivPaperIdPostErrors,
   GenerateBlogAdminApiV1BlogAdminArxivArxivPaperIdPostResponses,
@@ -682,6 +685,26 @@ export const getMyPdfApiV1PdfsPdfIdGet = <ThrowOnError extends boolean = false>(
     url: '/api/v1/pdfs/{pdf_id}',
     ...options,
   })
+
+/**
+ * Download Layout Translation
+ */
+export const downloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGet =
+  <ThrowOnError extends boolean = false>(
+    options: Options<
+      DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetData,
+      ThrowOnError
+    >,
+  ) =>
+    (options.client ?? client).get<
+      DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetResponses,
+      DownloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGetErrors,
+      ThrowOnError
+    >({
+      security: [{ scheme: 'bearer', type: 'http' }],
+      url: '/api/v1/pdfs/{pdf_id}/artifacts/layout_translation/download',
+      ...options,
+    })
 
 /**
  * Request Generation

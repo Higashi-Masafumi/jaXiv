@@ -168,8 +168,8 @@ services:
     env_file:
       - ./backend/.env
     command: >
-      sh -c "uv sync &&
-             uv run python -m worker"
+      sh -c "uv sync --extra layout-translation &&
+             uv run --extra layout-translation python -m worker"
     networks:
       - jaxiv
     develop:

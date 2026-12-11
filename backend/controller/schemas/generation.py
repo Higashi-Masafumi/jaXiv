@@ -10,6 +10,10 @@ from domain.repositories import GenerationState
 from domain.value_objects import GenerationKind
 
 
+class LayoutTranslationDownload(BaseModel):
+	url: str
+
+
 class GenerationRequestSchema(BaseModel):
 	kind: GenerationKind
 	retry_failed: bool = Field(

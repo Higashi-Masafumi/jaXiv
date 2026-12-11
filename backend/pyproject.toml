@@ -39,6 +39,9 @@ dependencies = [
     "ijson>=3.5.1",
 ]
 
+[project.optional-dependencies]
+layout-translation = ["babeldoc==0.8.1", "zstandard>=0.25.0"]
+
 [dependency-groups]
 dev = [
     "mypy>=1.17.0",
@@ -54,7 +57,7 @@ python_version = "3.13"
 exclude = ["alembic/"]
 
 [[tool.mypy.overrides]]
-module = ["uuid6", "uuid6.*", "fitz", "fitz.*", "ijson", "ijson.*"]
+module = ["uuid6", "uuid6.*", "fitz", "fitz.*", "ijson", "ijson.*", "babeldoc.*", "zstandard"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

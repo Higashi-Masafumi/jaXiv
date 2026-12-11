@@ -14,7 +14,12 @@ from application.services import RunningGenerationAttemptService
 from application.unit_of_works import GenerationJobUnitOfWork
 from application.usecase import ProcessGenerationMessageUseCase
 from domain.gateways import IGenerationHandler
+from domain.value_objects import GenerationKind
+from infrastructure.gemini.config import get_gemini_config
 from infrastructure.generation import get_generation_config
+from infrastructure.generation.layout_translation import LayoutTranslationHandler
+from infrastructure.s3 import S3UploadedPdfStorageRepository
+from infrastructure.s3.config import get_s3_storage_config
 from infrastructure.postgres import PostgresGenerationJobUnitOfWork, create_async_session_factory
 
 logger = logging.getLogger(__name__)
@@ -64,8 +69,20 @@ async def main() -> None:
 	def unit_of_work() -> GenerationJobUnitOfWork:
 		return PostgresGenerationJobUnitOfWork(session_factory=session_factory)
 
-	# The blog (#118) and translation (#117) handlers are connected here.
 	handlers: list[IGenerationHandler] = []
+	if GenerationKind.TRANSLATION in config.generation_enabled_kinds:
+		api_key = get_gemini_config().gemini_api_key.get_secret_value()
+		if not api_key:
+			raise RuntimeError('GEMINI_API_KEY is required when PDF translation is enabled')
+		handlers.append(
+			LayoutTranslationHandler(
+				storage=S3UploadedPdfStorageRepository(get_s3_storage_config()),
+				model=config.layout_translation_model,
+				base_url=config.layout_translation_base_url,
+				api_key=api_key,
+				requests_per_minute=config.layout_translation_requests_per_minute,
+			)
+		)
 	visibility_timeout = timedelta(seconds=config.worker_visibility_timeout_seconds)
 	worker = GenerationWorker(
 		generation_job_unit_of_work=unit_of_work,

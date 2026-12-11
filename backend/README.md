@@ -120,3 +120,33 @@ cargo install just
 ## OpenAPI
 
 `just gen-oapi` で生成される `openapi.json` は、フロントエンドの型生成 (`openapi-ts`) に利用されます。
+
+## アップロード PDF のレイアウト維持翻訳
+
+API とワーカーの両方で `GENERATION_ENABLED_KINDS=["translation"]` を設定すると、
+アップロード PDF の日本語翻訳を受け付けます。既定は空の配列です。ローカルでワーカーを
+直接起動する場合は、`backend/` で `uv run --extra layout-translation python -m worker`
+を実行します。Docker Compose のワーカーは翻訳用の依存をインストールします。
+
+検証には既存の `GEMINI_API_KEY` を使用します。既定は Gemini 3.5 Flash-Lite です。
+`LAYOUT_TRANSLATION_MODEL` でモデル（例: `gemini-3.8-flash`）を、`LAYOUT_TRANSLATION_BASE_URL` で
+OpenAI 互換の API 接続先を指定できます。接続先には設定した API キーと翻訳対象の
+テキストが送られます。送信頻度は `LAYOUT_TRANSLATION_REQUESTS_PER_MINUTE` で指定でき、
+既定はワーカー1台あたり毎分15リクエストです。PDF 原本と訳文は非公開のアップロード PDF 用バケットに保存します。
+
+再組版は [BabelDOC 0.8.1](https://github.com/funstory-ai/BabelDOC/tree/v0.8.1)（AGPL-3.0）
+を使用します。初回の実行時には [DocLayout-YOLO](https://github.com/opendatalab/DocLayout-YOLO) の
+レイアウトモデルとフォントを取得します。DocLayout-YOLO のコードは AGPL-3.0 です。
+[フォントの配布元とライセンス](https://github.com/funstory-ai/BabelDOC-Assets#fonts-and-licenses)
+には Source Han TrueType などの SIL OFL 1.1 フォントが含まれます。本番公開の判断時は
+BabelDOC とレイアウトモデルのソース提供条件、および再配布するフォントの個別条件を確認します。
+
+### Mac での検証結果
+
+Gemini 3.5 Flash-Lite で公開論文を全ページ翻訳し、Poppler で原本と訳文を描画して
+日本語テキストを抽出しました。ピークメモリは BabelDOC のログ値です。
+
+| 論文 | ページ数 | 所要時間 | ピークメモリ |
+| --- | ---: | ---: | ---: |
+| [CT Image Segmentation Using FEM with Optimized Boundary Condition](https://doi.org/10.1371/journal.pone.0031116) | 9 | 5分41秒 | 1.85 GB |
+| [Development of a Finite Element Model of Decompressive Craniectomy](https://doi.org/10.1371/journal.pone.0102131) | 9 | 4分41秒 | 1.95 GB |

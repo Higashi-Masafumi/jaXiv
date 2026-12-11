@@ -42,6 +42,9 @@ class PostgresGenerationOutputRepository(IGenerationOutputRepository):
 		await self._session.execute(
 			stmt.on_conflict_do_update(
 				index_elements=['document_id', 'language'],
-				set_={'object_key': stmt.excluded.object_key, 'job_id': job.id},
+				set_={
+					'object_key': stmt.excluded.object_key,
+					'job_id': stmt.excluded.job_id,
+				},
 			)
 		)

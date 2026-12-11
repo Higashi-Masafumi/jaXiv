@@ -9,6 +9,8 @@ from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 
+import httpx
+import pymupdf
 import psycopg2
 import pytest
 import yaml
@@ -32,8 +34,11 @@ from domain.gateways import (
 	TranslationOutput,
 )
 from domain.value_objects import GenerationKind
+from infrastructure.generation.layout_translation import LayoutTranslationHandler
 from infrastructure.postgres import PostgresGenerationJobUnitOfWork
 from infrastructure.postgres.repositories import PostgresGenerationJobRepository
+from infrastructure.s3 import S3UploadedPdfStorageRepository
+from infrastructure.s3.config import S3StorageConfig
 from tests import pdf_samples
 from worker import GenerationWorker
 
@@ -78,7 +83,7 @@ class FakeHandler(IGenerationHandler):
 		if self._kind == GenerationKind.BLOG:
 			return BlogOutput(content=f'# blog from attempt {request.attempt}')
 		return TranslationOutput(
-			object_key=f'translations/{request.job.id}/attempt-{request.attempt}.pdf'
+			object_key=f'translations/{request.job.id}/attempt-{request.attempt}.pdf',
 		)
 
 
@@ -356,7 +361,10 @@ def test_kind_without_a_handler_fails_permanently(
 	('kind', 'output_sql'),
 	[
 		('blog', 'SELECT count(*) FROM blog_posts'),
-		('translation', 'SELECT count(*) FROM translated_documents'),
+		(
+			'translation',
+			'SELECT count(*) FROM translated_documents',
+		),
 	],
 )
 def test_redelivery_after_commit_does_not_commit_again(
@@ -383,6 +391,37 @@ def test_redelivery_after_commit_does_not_commit_again(
 	assert _job(db, generation_id)[:2] == ('succeeded', 1)
 	assert _count(db, output_sql) == 1
 	assert _queue_length(db) == 0
+
+
+def test_translation_worker_stores_private_pdf(
+	pdf_api: TestClient,
+	session_factory: async_sessionmaker[AsyncSession],
+	private_bucket: S3StorageConfig,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	pdf_id, _ = _accept(pdf_api, 'translation')
+
+	async def translate(
+		self: LayoutTranslationHandler, source: Path, work: Path, report_progress: ProgressReporter
+	) -> Path:
+		assert source.read_bytes().startswith(b'%PDF')
+		path = work / 'translated.pdf'
+		with pymupdf.open(source) as original, pymupdf.open() as translated:
+			page = translated.new_page(width=original[0].rect.width, height=original[0].rect.height)
+			page.insert_text((72, 72), '日本語の本文', fontname='japan')
+			translated.save(path)
+		return path
+
+	monkeypatch.setattr(LayoutTranslationHandler, 'translate', translate)
+	handler = LayoutTranslationHandler(S3UploadedPdfStorageRepository(private_bucket), '', '', '')
+	assert asyncio.run(_worker(session_factory, [handler]).run_once())
+
+	response = pdf_api.get(f'/api/v1/pdfs/{pdf_id}/artifacts/layout_translation/download')
+	assert response.status_code == 200
+	download = httpx.get(response.json()['url'])
+	assert download.status_code == 200
+	with pymupdf.open(stream=download.content) as document:
+		assert '日本語の本文' in document[0].get_text()
 
 
 def test_out_of_range_progress_does_not_corrupt_the_job(
@@ -460,7 +499,7 @@ def test_compose_runs_the_worker_apart_from_the_api() -> None:
 	compose = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text())
 
 	worker = compose['services']['worker']
-	assert 'uv run python -m worker' in worker['command']
+	assert 'uv run --extra layout-translation python -m worker' in worker['command']
 	assert 'ports' not in worker
 
 

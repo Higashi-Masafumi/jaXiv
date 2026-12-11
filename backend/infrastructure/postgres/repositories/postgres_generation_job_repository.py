@@ -64,6 +64,7 @@ class PostgresGenerationJobRepository(IGenerationJobRepository):
 					col(GenerationJobModel.kind) == GenerationKind.TRANSLATION.value,
 					col(TranslatedDocumentModel.document_id) == col(GenerationJobModel.document_id),
 					col(TranslatedDocumentModel.language) == col(GenerationJobModel.language),
+					col(TranslatedDocumentModel.job_id) == col(GenerationJobModel.id),
 				),
 			)
 			.where(*conditions)
@@ -77,7 +78,9 @@ class PostgresGenerationJobRepository(IGenerationJobRepository):
 		result = await self._session.execute(stmt)
 		return [
 			GenerationState(
-				job=self._to_job(job), blog_post_id=blog_post_id, translation_object_key=object_key
+				job=self._to_job(job),
+				blog_post_id=blog_post_id,
+				translation_object_key=object_key,
 			)
 			for job, blog_post_id, object_key in result.all()
 		]
