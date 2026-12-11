@@ -1,11 +1,9 @@
-from datetime import UTC, datetime
-
-from application.unit_of_works import GenerationJobUnitOfWork
 from application.services import GenerationView, GenerationViewService
+from application.unit_of_works import GenerationJobUnitOfWork
+from domain.services.blog_generation_quota import BlogGenerationQuota
 from domain.entities import AuthUser, GenerationJob
 from domain.errors import (
 	GenerationKindDisabledError,
-	GenerationLimitExceededError,
 	UploadedPdfNotFoundError,
 )
 from domain.gateways import GenerationMessage
@@ -43,6 +41,7 @@ class RequestGenerationUseCase:
 			)
 			if uploaded_pdf is None:
 				raise UploadedPdfNotFoundError(str(pdf_id))
+			await uow.generation_job_repository.lock_user_admission(auth_user.user_id)
 			latest = await uow.generation_job_repository.find_latest_state(
 				uploaded_pdf.id, kind, LanguageCode(LanguageCode.JAPANESE)
 			)
@@ -53,17 +52,13 @@ class RequestGenerationUseCase:
 				(view,) = await self._generation_view_service.to_views([latest])
 				return view
 
-			limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
-			month_start = datetime.now(UTC).replace(
-				day=1, hour=0, minute=0, second=0, microsecond=0
-			)
-			count = await uow.generation_job_repository.count_requested_since(
-				auth_user.user_id, since=month_start
-			)
-			if limit.is_exceeded(count):
-				raise GenerationLimitExceededError(monthly_count=count, limit=limit.value or 0)
-
 			requested = GenerationJob.request(uploaded_pdf.id, kind, auth_user.user_id)
+			limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
+			count = await uow.generation_job_repository.count_monthly_slots_since(
+				auth_user.user_id, BlogGenerationQuota.month_start(requested.created_at)
+			)
+			BlogGenerationQuota.ensure_slot_available(limit, count)
+
 			state = await uow.generation_job_repository.add_unless_active(requested)
 			# A concurrent request got there first: share its job, which sent the message.
 			if state.job.id != requested.id:

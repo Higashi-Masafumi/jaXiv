@@ -36,7 +36,7 @@ class IFigureChunkRepository(ABC):
 	"""Repository for persisting and retrieving figure chunks."""
 
 	@abstractmethod
-	async def save(self, chunk: DocumentFigureChunk) -> None:
+	async def save(self, chunk: DocumentFigureChunk, *, revision: str | None = None) -> None:
 		"""Save a figure chunk."""
 		...
 
@@ -47,6 +47,8 @@ class IFigureChunkRepository(ABC):
 		query_embeddings: Embedding,
 		mode: FigureSearchMode = 'hybrid',
 		limit: int = 5,
+		*,
+		revision: str | None = None,
 	) -> list[DocumentFigureChunk]:
 		"""Query figure chunks by paper ID using vector similarity search."""
 		...

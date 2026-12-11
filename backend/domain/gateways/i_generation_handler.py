@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from domain.entities.generation_job import GenerationJob
 from domain.entities.uploaded_pdf import UploadedPdf
@@ -26,6 +26,9 @@ class BlogOutput(BaseModel):
 	model_config = ConfigDict(frozen=True)
 
 	content: str
+	title: str = ''
+	summary: str = ''
+	authors: list[str] = Field(default_factory=list)
 
 
 class TranslationOutput(BaseModel):

@@ -18,6 +18,9 @@ class IUploadedPdfRepository(ABC):
 		...
 
 	@abstractmethod
+	async def find_by_public_id(self, pdf_id: str) -> UploadedPdf | None: ...
+
+	@abstractmethod
 	async def find_by_owner(self, pdf_id: PdfPaperId, owner_id: UserId) -> UploadedPdf | None:
 		"""Return the PDF only when ``owner_id`` owns it."""
 		...

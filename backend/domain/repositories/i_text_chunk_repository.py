@@ -10,7 +10,7 @@ class ITextChunkRepository(ABC):
 	"""Repository for persisting and retrieving text chunks."""
 
 	@abstractmethod
-	async def save(self, chunk: DocumentTextChunk) -> None:
+	async def save(self, chunk: DocumentTextChunk, *, revision: str | None = None) -> None:
 		"""Save a text chunk."""
 		...
 
@@ -20,6 +20,8 @@ class ITextChunkRepository(ABC):
 		paper_id: ArxivPaperId | PdfPaperId,
 		query_embeddings: Embedding,
 		limit: int = 5,
+		*,
+		revision: str | None = None,
 	) -> list[DocumentTextChunk]:
 		"""Query text chunks by paper ID using vector similarity search."""
 		...

@@ -2,13 +2,15 @@ import os
 import tempfile
 import uuid
 from pathlib import Path as FilePath
+from contextlib import aclosing
 from typing import IO, Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Response, UploadFile
 from sse_starlette import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
 from domain.entities.auth_user import AuthUser
+from domain.value_objects.blog_reader import AnonymousBlogReader, BlogReader
 from domain.value_objects.user_id import UserId
 
 from application.usecase import (
@@ -134,65 +136,80 @@ async def generate_blog_stream(
 	paper_id = ArxivPaperId(arxiv_paper_id)
 
 	async def run_workflow():
-		iterator = generate_blog_post.execute(
-			arxiv_paper_id=paper_id,
-			output_dir=output_dir,
-			auth_user=auth_user,
-		)
-		async for chunk in iterator:
-			if chunk.type == 'intermediate':
-				yield ServerSentEvent(data=chunk.to_json_string())
-			elif chunk.type == 'complete':
-				yield ServerSentEvent(data=chunk.to_json_string())
-				return
-			elif chunk.type == 'error':
-				yield ServerSentEvent(data=chunk.to_json_string())
-				return
+		async with aclosing(
+			generate_blog_post.execute(
+				arxiv_paper_id=paper_id,
+				output_dir=output_dir,
+				auth_user=auth_user,
+			)
+		) as iterator:
+			async for chunk in iterator:
+				if chunk.type == 'intermediate':
+					yield ServerSentEvent(data=chunk.to_json_string())
+				elif chunk.type == 'complete':
+					yield ServerSentEvent(data=chunk.to_json_string())
+					return
+				elif chunk.type == 'error':
+					yield ServerSentEvent(data=chunk.to_json_string())
+					return
 
 	return EventSourceResponse(run_workflow(), ping=10)
 
 
+def _get_blog_reader(
+	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)],
+) -> BlogReader:
+	return AnonymousBlogReader.ANONYMOUS if user_id is None else UserId(user_id)
+
+
 @router.post('/{paper_id}/rag/text', response_model=RagSearchTextResponseSchema)
 async def rag_search_text(
+	response: Response,
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	body: RagSearchRequestSchema,
 	use_case: Annotated[RagSearchTextUseCase, Depends(get_rag_search_text_use_case)],
+	reader: Annotated[BlogReader, Depends(_get_blog_reader)],
 ) -> RagSearchTextResponseSchema:
+	response.headers['Cache-Control'] = 'private, no-store'
 	result = await use_case.execute(
 		paper_id=paper_id,
 		query=body.query,
 		limit=body.limit,
+		reader=reader,
 	)
 	return RagSearchTextResponseSchema.from_result(result)
 
 
 @router.post('/{paper_id}/rag/image', response_model=RagSearchImageResponseSchema)
 async def rag_search_image(
+	response: Response,
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	body: RagSearchRequestSchema,
 	use_case: Annotated[RagSearchImageUseCase, Depends(get_rag_search_image_use_case)],
+	reader: Annotated[BlogReader, Depends(_get_blog_reader)],
 ) -> RagSearchImageResponseSchema:
+	response.headers['Cache-Control'] = 'private, no-store'
 	result = await use_case.execute(
 		paper_id=paper_id,
 		query=body.query,
 		limit=body.limit,
+		reader=reader,
 	)
 	return RagSearchImageResponseSchema.from_result(result)
 
 
 @router.get('/{paper_id}', response_model=BlogPostResponseSchema)
 async def get_blog(
+	response: Response,
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	get_blog_post: Annotated[GetBlogPostUseCase, Depends(get_get_blog_post)],
-	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)] = None,
+	reader: Annotated[BlogReader, Depends(_get_blog_reader)],
 ) -> BlogPostResponseSchema:
-	blog_post = await get_blog_post.execute(paper_id=paper_id)
+	blog_post = await get_blog_post.execute(paper_id, reader)
 	if blog_post is None:
 		raise HTTPException(status_code=404, detail=f'Blog post for {paper_id} not found.')
-	# PDF posts are private: only the owner can view them.
-	# Return 404 (not 403) to avoid leaking the existence of private posts.
-	if blog_post.source_type.is_pdf and blog_post.user_id != (UserId(user_id) if user_id else None):
-		raise HTTPException(status_code=404, detail=f'Blog post for {paper_id} not found.')
+	if blog_post.source_type.is_pdf:
+		response.headers['Cache-Control'] = 'private, no-store'
 	return BlogPostResponseSchema.from_entity(blog_post)
 
 
@@ -237,16 +254,18 @@ async def generate_blog_from_pdf_stream(
 
 	async def run_workflow():
 		try:
-			iterator = generate_blog_post_from_pdf.execute(pdf_path=pdf_path, auth_user=auth_user)
-			async for chunk in iterator:
-				if chunk.type == 'intermediate':
-					yield ServerSentEvent(data=chunk.to_json_string())
-				elif chunk.type == 'complete':
-					yield ServerSentEvent(data=chunk.to_json_string())
-					return
-				elif chunk.type == 'error':
-					yield ServerSentEvent(data=chunk.to_json_string())
-					return
+			async with aclosing(
+				generate_blog_post_from_pdf.execute(pdf_path=pdf_path, auth_user=auth_user)
+			) as iterator:
+				async for chunk in iterator:
+					if chunk.type == 'intermediate':
+						yield ServerSentEvent(data=chunk.to_json_string())
+					elif chunk.type == 'complete':
+						yield ServerSentEvent(data=chunk.to_json_string())
+						return
+					elif chunk.type == 'error':
+						yield ServerSentEvent(data=chunk.to_json_string())
+						return
 		finally:
 			pdf_path.unlink(missing_ok=True)
 

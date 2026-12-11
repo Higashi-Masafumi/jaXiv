@@ -5,6 +5,7 @@ so the developer's own ``postgres`` database is never touched.
 """
 
 import asyncio
+import tomllib
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
@@ -21,22 +22,29 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 from uuid6 import uuid7
 
+from controller.chat import router as chat_router
+from controller.blog import router as blog_router
 from controller.pdf import router as pdf_router
 from domain.entities import AuthUser
 from domain.value_objects import GenerationKind, UserId, UserRole
 from infrastructure.dependencies import (
+	get_chat_thread_unit_of_work,
 	get_enabled_generation_kinds,
 	get_generation_job_unit_of_work,
+	get_optional_user_id,
 	get_required_auth_user,
+	get_sse_blog_post_unit_of_work,
 	get_required_user_id,
 	get_uploaded_pdf_storage_repository,
 	get_uploaded_pdf_unit_of_work,
 )
 from infrastructure.postgres import (
+	PostgresChatThreadUnitOfWork,
 	PostgresGenerationJobUnitOfWork,
 	PostgresUploadedPdfUnitOfWork,
 	get_async_session,
 )
+from infrastructure.postgres.unit_of_work.blog_post_unit_of_work import PostgresBlogPostUnitOfWork
 from infrastructure.s3 import S3UploadedPdfStorageRepository
 from infrastructure.s3.client import S3Client, create_s3_client
 from infrastructure.s3.config import S3StorageConfig
@@ -141,8 +149,19 @@ def private_bucket() -> Iterator[S3StorageConfig]:
 	asyncio.run(
 		_run_s3(lambda s3: s3.create_bucket(Bucket=LOCAL_S3_CONFIG.uploaded_pdfs_bucket_name))
 	)
-	yield LOCAL_S3_CONFIG
-	asyncio.run(_run_s3(_empty_and_delete_bucket))
+	try:
+		config_path = ALEMBIC_INI_PATH.parents[1] / 'supabase' / 'config.toml'
+		with config_path.open('rb') as config_file:
+			bucket_config = tomllib.load(config_file)['storage']['buckets']['uploaded-pdfs']
+		with psycopg2.connect(LOCAL_SUPABASE_ADMIN_URL) as conn, conn.cursor() as cursor:
+			cursor.execute(
+				'UPDATE storage.buckets SET allowed_mime_types = %s WHERE id = %s',
+				(bucket_config['allowed_mime_types'], LOCAL_S3_CONFIG.uploaded_pdfs_bucket_name),
+			)
+		conn.close()
+		yield LOCAL_S3_CONFIG
+	finally:
+		asyncio.run(_run_s3(_empty_and_delete_bucket))
 
 
 class CurrentUser:
@@ -201,6 +220,8 @@ def pdf_api(
 	app = FastAPI()
 	app.add_middleware(ExceptionHandler)
 	app.include_router(pdf_router)
+	app.include_router(blog_router)
+	app.include_router(chat_router)
 	app.dependency_overrides[get_uploaded_pdf_unit_of_work] = lambda: (
 		PostgresUploadedPdfUnitOfWork(session_factory=session_factory)
 	)
@@ -208,10 +229,17 @@ def pdf_api(
 	app.dependency_overrides[get_uploaded_pdf_storage_repository] = lambda: (
 		S3UploadedPdfStorageRepository(config=private_bucket)
 	)
+	app.dependency_overrides[get_chat_thread_unit_of_work] = lambda: (
+		PostgresChatThreadUnitOfWork(session_factory=session_factory)
+	)
 	app.dependency_overrides[get_generation_job_unit_of_work] = lambda: (
 		PostgresGenerationJobUnitOfWork(session_factory=session_factory)
 	)
 	app.dependency_overrides[get_enabled_generation_kinds] = lambda: current_user.enabled_kinds
+	app.dependency_overrides[get_optional_user_id] = lambda: current_user.user_id
+	app.dependency_overrides[get_sse_blog_post_unit_of_work] = lambda: (
+		PostgresBlogPostUnitOfWork(session_factory=session_factory)
+	)
 	app.dependency_overrides[get_required_user_id] = signed_in_user
 	app.dependency_overrides[get_required_auth_user] = signed_in_auth_user
 	with TestClient(app) as client:

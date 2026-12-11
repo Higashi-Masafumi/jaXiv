@@ -1,13 +1,13 @@
-import uuid
-
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from domain.entities.blog import BlogPost
 from domain.entities.generation_job import GenerationJob
 from domain.repositories import IGenerationOutputRepository
 
 from ..models import BlogPostModel, TranslatedDocumentModel
+from .postgres_blog_post_repository import PostgresBlogPostRepository
 
 
 class PostgresGenerationOutputRepository(IGenerationOutputRepository):
@@ -17,12 +17,13 @@ class PostgresGenerationOutputRepository(IGenerationOutputRepository):
 	def __init__(self, session: AsyncSession):
 		self._session = session
 
-	async def save_blog_post(self, job: GenerationJob, content: str) -> None:
+	async def save_blog_post(self, job: GenerationJob, post: BlogPost) -> None:
+		saved = await PostgresBlogPostRepository(self._session).save(post)
 		stmt = pg_insert(BlogPostModel).values(
-			id=uuid.uuid4(),
+			id=saved.id,
 			document_id=job.document_id,
 			language=job.language.root,
-			content=content,
+			content=post.content,
 			job_id=job.id,
 		)
 		await self._session.execute(

@@ -6,6 +6,7 @@ from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
+from domain.value_objects.arxiv_paper_id import ArxivPaperId
 from domain.entities.blog import BlogPost
 from domain.repositories import IBlogPostRepository
 from domain.repositories.i_blog_post_repository import AccessiblePaper
@@ -188,6 +189,11 @@ class PostgresBlogPostRepository(IBlogPostRepository):
 		rows = result.scalars().all()
 		return [self._to_entity(row) for row in rows]
 
+	async def lock_arxiv_generation(self, paper_id: ArxivPaperId) -> None:
+		await self._session.execute(
+			select(func.pg_advisory_xact_lock(func.hashtextextended(paper_id.root, 1)))
+		)
+
 	async def save(self, blog_post: BlogPost) -> BlogPost:
 		statement = select(BlogPostContentModel).where(
 			col(BlogPostContentModel.paper_id) == blog_post.paper_id
@@ -215,7 +221,7 @@ class PostgresBlogPostRepository(IBlogPostRepository):
 			content=blog_post.content,
 			source_type=blog_post.source_type.root,
 			user_id=blog_post.user_id.root if blog_post.user_id is not None else None,
-			created_at=now,
+			created_at=blog_post.created_at,
 			updated_at=now,
 		)
 		self._session.add(model)

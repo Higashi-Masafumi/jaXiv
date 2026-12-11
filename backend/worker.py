@@ -18,6 +18,14 @@ from domain.value_objects import GenerationKind
 from infrastructure.gemini.config import get_gemini_config
 from infrastructure.generation import get_generation_config
 from infrastructure.generation.layout_translation import LayoutTranslationHandler
+from infrastructure.generation.pdf_blog import PdfBlogHandler
+from infrastructure.dependencies import (
+	get_figure_chunk_repository,
+	get_pdf_blog_post_generator,
+	get_pdf_chunk_analyzer,
+	get_pdf_figure_analyzer,
+	get_text_chunk_repository,
+)
 from infrastructure.s3 import S3UploadedPdfStorageRepository
 from infrastructure.s3.config import get_s3_storage_config
 from infrastructure.postgres import PostgresGenerationJobUnitOfWork, create_async_session_factory
@@ -81,6 +89,17 @@ async def main() -> None:
 				base_url=config.layout_translation_base_url,
 				api_key=api_key,
 				requests_per_minute=config.layout_translation_requests_per_minute,
+			)
+		)
+	if GenerationKind.BLOG in config.generation_enabled_kinds:
+		handlers.append(
+			PdfBlogHandler(
+				storage=S3UploadedPdfStorageRepository(get_s3_storage_config()),
+				generator=get_pdf_blog_post_generator(),
+				chunk_analyzer=get_pdf_chunk_analyzer(),
+				figure_analyzer=get_pdf_figure_analyzer(),
+				text_index=get_text_chunk_repository(),
+				figure_index=get_figure_chunk_repository(),
 			)
 		)
 	visibility_timeout = timedelta(seconds=config.worker_visibility_timeout_seconds)

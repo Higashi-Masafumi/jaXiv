@@ -10,7 +10,12 @@ from domain.entities.generation_job import GenerationJob
 from domain.repositories import GenerationState, IGenerationJobRepository
 from domain.value_objects import GenerationJobStatus, GenerationKind, LanguageCode, UserId
 
-from ..models import BlogPostModel, GenerationJobModel, TranslatedDocumentModel
+from ..models import (
+	BlogPostContentModel,
+	BlogPostModel,
+	GenerationJobModel,
+	TranslatedDocumentModel,
+)
 
 
 class PostgresGenerationJobRepository(IGenerationJobRepository):
@@ -145,12 +150,28 @@ class PostgresGenerationJobRepository(IGenerationJobRepository):
 			.values(msg_id=msg_id)
 		)
 
-	async def count_requested_since(self, user_id: UserId, since: datetime) -> int:
+	async def lock_user_admission(self, user_id: UserId) -> None:
+		await self._session.execute(
+			select(func.pg_advisory_xact_lock(func.hashtextextended(str(user_id.root), 0)))
+		)
+
+	async def count_monthly_slots_since(self, user_id: UserId, since: datetime) -> int:
+		queued = select(func.count()).where(
+			col(GenerationJobModel.requested_by) == user_id.root,
+			col(GenerationJobModel.created_at) >= since,
+			col(GenerationJobModel.status) != GenerationJobStatus.FAILED.value,
+		)
+		# Queued blog results are also projected into the legacy article table.
+		# Count those through their jobs, even if completion took place next month.
+		legacy = select(func.count()).where(
+			col(BlogPostContentModel.user_id) == user_id.root,
+			col(BlogPostContentModel.created_at) >= since,
+			~select(col(BlogPostModel.id))
+			.where(col(BlogPostModel.id) == col(BlogPostContentModel.id))
+			.exists(),
+		)
 		result = await self._session.execute(
-			select(func.count()).where(
-				col(GenerationJobModel.requested_by) == user_id.root,
-				col(GenerationJobModel.created_at) >= since,
-			)
+			select(queued.scalar_subquery() + legacy.scalar_subquery())
 		)
 		return result.scalar_one()
 

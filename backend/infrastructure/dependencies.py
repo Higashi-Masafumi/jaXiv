@@ -14,6 +14,7 @@ from application.unit_of_works import (
 	GenerationJobUnitOfWork,
 	UploadedPdfUnitOfWork,
 )
+from application.services.private_pdf_blog_assets import PrivatePdfBlogAssets
 from application.usecase import (
 	ArxivRedirector,
 	ChatWithPaperUseCase,
@@ -294,17 +295,44 @@ def get_query_embedding_gateway() -> IQueryEmbeddingGateway:
 	return HttpQueryEmbeddingGateway()
 
 
+def get_uploaded_pdf_storage_repository() -> IUploadedPdfStorageRepository:
+	return S3UploadedPdfStorageRepository(config=get_s3_storage_config())
+
+
+async def get_uploaded_pdf_repository(
+	session: Annotated[AsyncSession, Depends(get_async_session)],
+) -> IUploadedPdfRepository:
+	return PostgresUploadedPdfRepository(session=session)
+
+
+async def get_generation_job_repository(
+	session: Annotated[AsyncSession, Depends(get_async_session)],
+) -> IGenerationJobRepository:
+	return PostgresGenerationJobRepository(session=session)
+
+
+def get_private_pdf_blog_assets(
+	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
+	pdfs: Annotated[IUploadedPdfRepository, Depends(get_uploaded_pdf_repository)],
+	jobs: Annotated[IGenerationJobRepository, Depends(get_generation_job_repository)],
+) -> PrivatePdfBlogAssets:
+	return PrivatePdfBlogAssets(storage, pdfs, jobs)
+
+
 def get_rag_search_text_use_case(
+	assets: Annotated[PrivatePdfBlogAssets, Depends(get_private_pdf_blog_assets)],
 	query_embedding: Annotated[IQueryEmbeddingGateway, Depends(get_query_embedding_gateway)],
 	text_chunk_repository: Annotated[ITextChunkRepository, Depends(get_text_chunk_repository)],
 ) -> RagSearchTextUseCase:
 	return RagSearchTextUseCase(
 		query_embedding=query_embedding,
+		private_pdf_blog_assets=assets,
 		text_chunk_repository=text_chunk_repository,
 	)
 
 
 def get_rag_search_image_use_case(
+	assets: Annotated[PrivatePdfBlogAssets, Depends(get_private_pdf_blog_assets)],
 	query_embedding: Annotated[IQueryEmbeddingGateway, Depends(get_query_embedding_gateway)],
 	figure_chunk_repository: Annotated[
 		IFigureChunkRepository, Depends(get_figure_chunk_repository)
@@ -312,6 +340,7 @@ def get_rag_search_image_use_case(
 ) -> RagSearchImageUseCase:
 	return RagSearchImageUseCase(
 		query_embedding=query_embedding,
+		private_pdf_blog_assets=assets,
 		figure_chunk_repository=figure_chunk_repository,
 	)
 
@@ -409,9 +438,10 @@ async def get_save_translated_arxiv(
 
 
 async def get_get_blog_post(
+	assets: Annotated[PrivatePdfBlogAssets, Depends(get_private_pdf_blog_assets)],
 	blog_post_repository: Annotated[IBlogPostRepository, Depends(get_blog_post_repository)],
 ) -> GetBlogPostUseCase:
-	return GetBlogPostUseCase(blog_post_repository=blog_post_repository)
+	return GetBlogPostUseCase(blog_post_repository, assets)
 
 
 async def get_list_blog_posts(
@@ -427,17 +457,19 @@ async def get_list_my_blog_posts(
 
 
 async def get_get_my_generation_count(
+	session: Annotated[AsyncSession, Depends(get_async_session)],
 	blog_post_repository: Annotated[IBlogPostRepository, Depends(get_blog_post_repository)],
 	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
 ) -> GetMyGenerationCountUseCase:
 	return GetMyGenerationCountUseCase(
+		generation_jobs=PostgresGenerationJobRepository(session),
 		blog_post_repository=blog_post_repository,
 		usage_repository=usage_repository,
 	)
 
 
 async def get_generate_blog_post(
-	blog_post_repository: Annotated[IBlogPostRepository, Depends(get_blog_post_repository)],
+	blog_post_unit_of_work: Annotated[BlogPostUnitOfWork, Depends(get_sse_blog_post_unit_of_work)],
 	blog_post_generator: Annotated[IBlogPostGenerator, Depends(get_blog_post_generator)],
 	arxiv_source_fetcher: Annotated[IArxivSourceFetcher, Depends(get_arxiv_source_fetcher)],
 	figure_storage_repository: Annotated[
@@ -452,7 +484,7 @@ async def get_generate_blog_post(
 	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
 ) -> GenerateBlogPostUseCase:
 	return GenerateBlogPostUseCase(
-		blog_post_repository=blog_post_repository,
+		blog_post_unit_of_work=blog_post_unit_of_work,
 		blog_post_generator=blog_post_generator,
 		arxiv_source_fetcher=arxiv_source_fetcher,
 		figure_storage_repository=figure_storage_repository,
@@ -493,7 +525,7 @@ def get_sse_generate_blog_post(
 
 
 async def get_generate_blog_post_from_pdf(
-	blog_post_repository: Annotated[IBlogPostRepository, Depends(get_blog_post_repository)],
+	blog_post_unit_of_work: Annotated[BlogPostUnitOfWork, Depends(get_sse_blog_post_unit_of_work)],
 	blog_post_generator: Annotated[IPdfBlogPostGenerator, Depends(get_pdf_blog_post_generator)],
 	figure_analyzer: Annotated[IPdfFigureAnalyzer, Depends(get_pdf_figure_analyzer)],
 	figure_storage_repository: Annotated[
@@ -507,7 +539,7 @@ async def get_generate_blog_post_from_pdf(
 	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
 ) -> GenerateBlogPostFromPdfUseCase:
 	return GenerateBlogPostFromPdfUseCase(
-		blog_post_repository=blog_post_repository,
+		blog_post_unit_of_work=blog_post_unit_of_work,
 		blog_post_generator=blog_post_generator,
 		figure_analyzer=figure_analyzer,
 		figure_storage_repository=figure_storage_repository,
@@ -688,10 +720,6 @@ def get_uploaded_pdf_unit_of_work() -> UploadedPdfUnitOfWork:
 	return PostgresUploadedPdfUnitOfWork(session_factory=create_async_session_factory())
 
 
-def get_uploaded_pdf_storage_repository() -> IUploadedPdfStorageRepository:
-	return S3UploadedPdfStorageRepository(config=get_s3_storage_config())
-
-
 def get_uploaded_pdf_validator() -> IUploadedPdfValidator:
 	return PyMuPdfUploadedPdfValidator()
 
@@ -706,18 +734,6 @@ def get_register_uploaded_pdf(
 	return RegisterUploadedPdfUseCase(
 		validator=validator, storage=storage, uploaded_pdf_unit_of_work=uploaded_pdf_unit_of_work
 	)
-
-
-async def get_uploaded_pdf_repository(
-	session: Annotated[AsyncSession, Depends(get_async_session)],
-) -> IUploadedPdfRepository:
-	return PostgresUploadedPdfRepository(session=session)
-
-
-async def get_generation_job_repository(
-	session: Annotated[AsyncSession, Depends(get_async_session)],
-) -> IGenerationJobRepository:
-	return PostgresGenerationJobRepository(session=session)
 
 
 def get_list_my_uploaded_pdfs(

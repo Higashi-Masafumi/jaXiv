@@ -4,6 +4,8 @@ from datetime import timedelta
 
 from application.services import RunningGenerationAttemptService
 from application.unit_of_works import GenerationJobUnitOfWork
+from domain.entities.blog import BlogPost
+from domain.value_objects.blog_source_type import BlogSourceType
 from domain.errors import GenerationAttemptSupersededError, UploadedPdfNotFoundError
 from domain.gateways import (
 	BlogOutput,
@@ -104,7 +106,20 @@ class ProcessGenerationMessageUseCase:
 			job.succeed(attempt)
 			await uow.generation_job_repository.save(job)
 			if isinstance(result, BlogOutput):
-				await uow.generation_output_repository.save_blog_post(job, result.content)
+				await uow.generation_output_repository.save_blog_post(
+					job,
+					BlogPost(
+						paper_id=uploaded_pdf.pdf_id.root,
+						title=result.title,
+						summary=result.summary,
+						authors=result.authors,
+						content=result.content,
+						source_type=BlogSourceType('pdf'),
+						user_id=uploaded_pdf.owner_id,
+						created_at=job.created_at,
+						updated_at=job.finished_at or job.created_at,
+					),
+				)
 			else:
 				await uow.generation_output_repository.save_translation(job, result.object_key)
 			await uow.generation_queue.delete(received.msg_id)
