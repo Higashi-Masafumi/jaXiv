@@ -5,6 +5,7 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from domain.errors import DomainError, GenerationAttemptSupersededError
+from domain.value_objects.blog_generation_attempt import BlogGenerationAttempt
 from domain.value_objects.generation_job_status import GenerationJobStatus
 from domain.value_objects.generation_kind import GenerationKind
 from domain.value_objects.language_code import LanguageCode
@@ -104,6 +105,13 @@ class GenerationJob(BaseModel):
 	@property
 	def is_finished(self) -> bool:
 		return self.status in (GenerationJobStatus.SUCCEEDED, GenerationJobStatus.FAILED)
+
+	@property
+	def published_blog_attempt(self) -> BlogGenerationAttempt | None:
+		"""Only a succeeded blog job exposes the index and figures of its winning attempt."""
+		if self.kind != GenerationKind.BLOG or self.status != GenerationJobStatus.SUCCEEDED:
+			return None
+		return BlogGenerationAttempt(job_id=self.id, attempt=self.attempt)
 
 	def can_be_taken_by(self, attempt: int) -> bool:
 		"""Whether a delivery numbered ``attempt`` may take the job over."""

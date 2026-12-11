@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 from logging import getLogger
 from pathlib import Path
 
-from application.services.generation_quota import GenerationQuota
 from application.unit_of_works import BlogPostUnitOfWork
+from domain.value_objects.blog_generation_quota import BlogGenerationQuota
 from domain.entities.auth_user import AuthUser
 from domain.entities.blog import BlogPost
 from domain.value_objects.blog_source_type import BlogSourceType
@@ -52,13 +52,20 @@ class GenerateBlogPostFromPdfUseCase:
 		self._chunk_analyzer = chunk_analyzer
 		self._text_chunk_repository = text_chunk_repository
 		self._figure_chunk_repository = figure_chunk_repository
-		self._quota = GenerationQuota(usage_repository)
+		self._usage_repository = usage_repository
 
 	async def execute(self, pdf_path: Path, auth_user: AuthUser) -> BlogPost:
 		paper_id = PdfPaperId.generate()
 		try:
 			async with self._uow as uow:
-				admitted_at = await self._quota.reserve(uow.generation_job_repository, auth_user)
+				await uow.generation_job_repository.lock_user_admission(auth_user.user_id)
+				admitted_at = datetime.now(UTC)
+				limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
+				quota = BlogGenerationQuota(admitted_at=admitted_at, limit=limit)
+				count = await uow.generation_job_repository.count_monthly_slots_since(
+					auth_user.user_id, quota.month_start
+				)
+				quota.ensure_slot_available(count)
 				source_url: str | None
 				try:
 					source_url = await self._figure_storage_repository.upload_pdf(

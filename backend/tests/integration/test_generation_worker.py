@@ -1,11 +1,12 @@
 """Generation worker: redelivery, retries and committing results exactly once (#116)."""
 
 import asyncio
+import json
 import os
 import signal
 import subprocess
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import timedelta
 from pathlib import Path
 
@@ -540,13 +541,21 @@ def test_pdf_blog_retry_publishes_one_private_article_and_one_index_revision(
 
 	from qdrant_client import QdrantClient
 
+	from domain.entities.chat import ChatMessage
 	from domain.entities.figure import FigureWithEmbedding
 	from domain.entities.pdf_paper import PdfPaperMetadata
 	from domain.entities.text_chunk import TextChunkWithEmbedding
 	from domain.gateways import IPdfBlogPostGenerator, IPdfChunkAnalyzer, IPdfFigureAnalyzer
+	from domain.gateways.i_chat_llm_gateway import (
+		LLMStreamEvent,
+		LLMTextDelta,
+		LLMToolUse,
+		ToolDefinition,
+	)
 	from domain.value_objects.embedding import Embedding
 	from infrastructure.dependencies import (
 		get_figure_chunk_repository,
+		get_gemini_chat_llm,
 		get_query_embedding_gateway,
 		get_text_chunk_repository,
 	)
@@ -633,6 +642,34 @@ def test_pdf_blog_retry_publishes_one_private_article_and_one_index_revision(
 	assert [item['paper_id'] for item in pdf_api.get('/api/v1/blog/my').json()['items']] == [pdf_id]
 	assert asyncio.run(figure_index.query_global(vector)) == []
 
+	class ChatModel:
+		async def stream(
+			self, messages: list[ChatMessage], tools: list[ToolDefinition], system_prompt: str
+		) -> AsyncIterator[LLMStreamEvent]:
+			if len(messages) == 1:
+				yield LLMToolUse(id='text', name='textSearch', input={'query': 'text'})
+				yield LLMToolUse(id='image', name='imageSearch', input={'query': 'figure'})
+			else:
+				yield LLMTextDelta(text='Found the paper.')
+
+	app.dependency_overrides[get_gemini_chat_llm] = ChatModel
+	chat = pdf_api.post(f'/api/v1/chat/paper/{pdf_id}', json={'message': 'Find the figure'})
+	assert chat.status_code == 200
+	events = [
+		json.loads(line.removeprefix('data: '))
+		for line in chat.text.splitlines()
+		if line.startswith('data: ')
+	]
+	tool_results = {
+		block['name']: block['content']
+		for event in events
+		if (block := event.get('block')) and block.get('type') == 'tool_result'
+	}
+	assert tool_results['textSearch'] == text
+	chat_figure = tool_results['imageSearch']['items'][0]
+	assert chat_figure['caption'] == 'attempt 2'
+	assert httpx.get(chat_figure['image_url']).content == b'figure bytes'
+
 	for denied in (uuid.uuid4(), None):
 		current_user.user_id = denied
 		assert pdf_api.get(f'/api/v1/blog/{pdf_id}').status_code == 404
@@ -644,6 +681,10 @@ def test_pdf_blog_retry_publishes_one_private_article_and_one_index_revision(
 			pdf_api.post(f'/api/v1/blog/{pdf_id}/rag/text', json={'query': 'text'}).status_code
 			== 404
 		)
+	current_user.user_id = uuid.uuid4()
+	denied_chat = pdf_api.post(f'/api/v1/chat/paper/{pdf_id}', json={'message': 'Find the figure'})
+	assert 'tool_result' not in denied_chat.text
+	assert 'private indexed text' not in denied_chat.text
 	current_user.user_id = owner
 
 

@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Respon
 from sse_starlette import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
-from application.services.private_pdf_blog_assets import PrivatePdfBlogAssets
 from domain.entities.auth_user import AuthUser
 from domain.value_objects.user_id import UserId
 
@@ -46,7 +45,6 @@ from infrastructure.dependencies import (
 	get_list_blog_posts,
 	get_list_my_blog_posts,
 	get_optional_user_id,
-	get_private_pdf_blog_assets,
 	get_rag_search_image_use_case,
 	get_rag_search_text_use_case,
 	get_required_auth_user,
@@ -163,17 +161,14 @@ async def rag_search_text(
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	body: RagSearchRequestSchema,
 	use_case: Annotated[RagSearchTextUseCase, Depends(get_rag_search_text_use_case)],
-	assets: Annotated[PrivatePdfBlogAssets, Depends(get_private_pdf_blog_assets)],
 	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)] = None,
 ) -> RagSearchTextResponseSchema:
-	owned = await assets.find_owned_result(paper_id, UserId(user_id) if user_id else None)
-	if owned:
-		response.headers['Cache-Control'] = 'private, no-store'
+	response.headers['Cache-Control'] = 'private, no-store'
 	result = await use_case.execute(
 		paper_id=paper_id,
 		query=body.query,
 		limit=body.limit,
-		revision=assets.revision(owned[1]) if owned else None,
+		user_id=UserId(user_id) if user_id else None,
 	)
 	return RagSearchTextResponseSchema.from_result(result)
 
@@ -184,29 +179,15 @@ async def rag_search_image(
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	body: RagSearchRequestSchema,
 	use_case: Annotated[RagSearchImageUseCase, Depends(get_rag_search_image_use_case)],
-	assets: Annotated[PrivatePdfBlogAssets, Depends(get_private_pdf_blog_assets)],
 	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)] = None,
 ) -> RagSearchImageResponseSchema:
-	owned = await assets.find_owned_result(paper_id, UserId(user_id) if user_id else None)
-	if owned:
-		response.headers['Cache-Control'] = 'private, no-store'
+	response.headers['Cache-Control'] = 'private, no-store'
 	result = await use_case.execute(
 		paper_id=paper_id,
 		query=body.query,
 		limit=body.limit,
-		revision=assets.revision(owned[1]) if owned else None,
+		user_id=UserId(user_id) if user_id else None,
 	)
-	if owned:
-		result = result.model_copy(
-			update={
-				'items': [
-					item.model_copy(
-						update={'image_url': await assets.sign_figures(item.image_url, owned[1])}
-					)
-					for item in result.items
-				]
-			}
-		)
 	return RagSearchImageResponseSchema.from_result(result)
 
 
@@ -215,23 +196,13 @@ async def get_blog(
 	response: Response,
 	paper_id: Annotated[str, Path(description='The paper ID')],
 	get_blog_post: Annotated[GetBlogPostUseCase, Depends(get_get_blog_post)],
-	assets: Annotated[PrivatePdfBlogAssets, Depends(get_private_pdf_blog_assets)],
 	user_id: Annotated[uuid.UUID | None, Depends(get_optional_user_id)] = None,
 ) -> BlogPostResponseSchema:
-	blog_post = await get_blog_post.execute(paper_id=paper_id)
+	blog_post = await get_blog_post.execute(paper_id, UserId(user_id) if user_id else None)
 	if blog_post is None:
-		raise HTTPException(status_code=404, detail=f'Blog post for {paper_id} not found.')
-	# PDF posts are private: only the owner can view them.
-	# Return 404 (not 403) to avoid leaking the existence of private posts.
-	if blog_post.source_type.is_pdf and blog_post.user_id != (UserId(user_id) if user_id else None):
 		raise HTTPException(status_code=404, detail=f'Blog post for {paper_id} not found.')
 	if blog_post.source_type.is_pdf:
 		response.headers['Cache-Control'] = 'private, no-store'
-		owned = await assets.find_owned_result(paper_id, UserId(user_id) if user_id else None)
-		if owned:
-			pdf, job = owned
-			blog_post.source_url = await assets.sign_original(pdf)
-			blog_post.content = await assets.sign_figures(blog_post.content, job)
 	return BlogPostResponseSchema.from_entity(blog_post)
 
 

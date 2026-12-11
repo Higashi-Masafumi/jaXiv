@@ -2,7 +2,6 @@ import asyncio
 import tempfile
 from pathlib import Path
 
-from application.services.private_pdf_blog_assets import PrivatePdfBlogAssets
 from domain.entities.document_chunk import DocumentFigureChunk, DocumentTextChunk
 from domain.entities.figure import UploadedFigure
 from domain.gateways import (
@@ -20,6 +19,7 @@ from domain.repositories import (
 	IUploadedPdfStorageRepository,
 )
 from domain.value_objects import GenerationKind
+from domain.value_objects.blog_generation_attempt import BlogGenerationAttempt
 from domain.value_objects.image_url import ImageUrl
 
 
@@ -48,7 +48,9 @@ class PdfBlogHandler(IGenerationHandler):
 		self, request: GenerationRequest, report_progress: ProgressReporter
 	) -> BlogOutput:
 		pdf = request.uploaded_pdf
-		revision = PrivatePdfBlogAssets.revision(request.job)
+		attempt = BlogGenerationAttempt(job_id=request.job.id, attempt=request.attempt)
+		# Each delivery writes its own private files and index. Readers select only
+		# the attempt committed by the worker, so partial writes stay hidden.
 		with tempfile.TemporaryDirectory(prefix='pdf-blog-') as directory:
 			pdf_path = Path(directory) / 'source.pdf'
 			images = Path(directory) / 'figures'
@@ -60,13 +62,11 @@ class PdfBlogHandler(IGenerationHandler):
 				self._chunk_analyzer.analyze_chunks(pdf_path),
 			)
 			await report_progress(45)
-			uploaded = []
-			for i, figure in enumerate(figures):
-				url = f'https://private-figure.invalid/{i}.png'
-				await self._storage.save(
-					PrivatePdfBlogAssets.figure_key(request.job, i), figure.image_path
-				)
-				uploaded.append(
+			uploaded_figures: list[UploadedFigure] = []
+			for position, figure in enumerate(figures):
+				url = attempt.figure_reference(position)
+				await self._storage.save(attempt.figure_object_key(position), figure.image_path)
+				uploaded_figures.append(
 					UploadedFigure(
 						url=url,
 						caption=figure.caption,
@@ -84,7 +84,7 @@ class PdfBlogHandler(IGenerationHandler):
 						image_embeddings=figure.image_embeddings,
 						caption_embeddings=figure.caption_embeddings,
 					),
-					revision=revision,
+					revision=attempt.index_revision,
 				)
 			for chunk in text_chunks:
 				await self._text_index.save(
@@ -95,10 +95,10 @@ class PdfBlogHandler(IGenerationHandler):
 						page_number=chunk.page_number,
 						embeddings=chunk.embeddings,
 					),
-					revision=revision,
+					revision=attempt.index_revision,
 				)
 			await report_progress(75)
-			metadata, content = await self._generator.generate_from_pdf(pdf_path, uploaded)
+			metadata, content = await self._generator.generate_from_pdf(pdf_path, uploaded_figures)
 			return BlogOutput(
 				title=metadata.title,
 				authors=metadata.authors,

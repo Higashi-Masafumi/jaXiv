@@ -1,6 +1,5 @@
-import re
+from pydantic import BaseModel, ConfigDict
 
-from domain.entities.generation_job import GenerationJob
 from domain.entities.uploaded_pdf import UploadedPdf
 from domain.errors import UploadedPdfNotFoundError
 from domain.repositories import (
@@ -8,13 +7,19 @@ from domain.repositories import (
 	IUploadedPdfRepository,
 	IUploadedPdfStorageRepository,
 )
-from domain.value_objects import GenerationJobStatus, GenerationKind, LanguageCode, UserId
+from domain.value_objects.blog_generation_attempt import BlogGenerationAttempt
+from domain.value_objects import GenerationKind, LanguageCode, UserId
+
+
+class PublishedPdfBlog(BaseModel):
+	model_config = ConfigDict(frozen=True)
+
+	pdf: UploadedPdf
+	attempt: BlogGenerationAttempt
 
 
 class PrivatePdfBlogAssets:
 	"""Resolve stored figure references only for the committed attempt of an owned PDF."""
-
-	FIGURE_REFERENCE = re.compile(r'https://private-figure\.invalid/([0-9]+)\.png\b')
 
 	def __init__(
 		self,
@@ -26,9 +31,10 @@ class PrivatePdfBlogAssets:
 		self._pdfs = pdfs
 		self._jobs = jobs
 
-	async def find_owned_result(
+	async def find_published_blog_for_reader(
 		self, paper_id: str, user_id: UserId | None
-	) -> tuple[UploadedPdf, GenerationJob] | None:
+	) -> PublishedPdfBlog | None:
+		"""Return None for legacy articles whose assets have no generation attempt."""
 		if not paper_id.startswith('pdf-'):
 			return None
 		pdf = await self._pdfs.find_by_public_id(paper_id)
@@ -39,27 +45,22 @@ class PrivatePdfBlogAssets:
 		state = await self._jobs.find_latest_state(
 			pdf.id, GenerationKind.BLOG, LanguageCode(LanguageCode.JAPANESE)
 		)
-		if state is None or state.job.status is not GenerationJobStatus.SUCCEEDED:
+		attempt = state.job.published_blog_attempt if state else None
+		if attempt is None:
 			raise UploadedPdfNotFoundError(paper_id)
-		return pdf, state.job
-
-	@staticmethod
-	def revision(job: GenerationJob) -> str:
-		return f'{job.id}/{job.attempt}'
-
-	@classmethod
-	def figure_key(cls, job: GenerationJob, position: int) -> str:
-		return f'blog-figures/{cls.revision(job)}/{position}.png'
+		return PublishedPdfBlog(pdf=pdf, attempt=attempt)
 
 	async def sign_original(self, pdf: UploadedPdf) -> str:
 		return await self._storage.create_signed_url(pdf.object_key, UploadedPdf.VIEW_URL_TTL)
 
-	async def sign_figures(self, content: str, job: GenerationJob) -> str:
-		references = {}
-		for match in self.FIGURE_REFERENCE.finditer(content):
+	async def replace_figure_references_with_signed_urls(
+		self, content: str, attempt: BlogGenerationAttempt
+	) -> str:
+		references: dict[str, str] = {}
+		for match in attempt.FIGURE_REFERENCE.finditer(content):
 			reference = match.group()
 			if reference not in references:
 				references[reference] = await self._storage.create_signed_url(
-					self.figure_key(job, int(match.group(1))), UploadedPdf.VIEW_URL_TTL
+					attempt.figure_object_key(int(match.group(1))), UploadedPdf.VIEW_URL_TTL
 				)
-		return self.FIGURE_REFERENCE.sub(lambda match: references[match.group()], content)
+		return attempt.FIGURE_REFERENCE.sub(lambda match: references[match.group()], content)

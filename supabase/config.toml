@@ -122,7 +122,7 @@ public = true
 [storage.buckets.uploaded-pdfs]
 public = false
 file_size_limit = "20MiB"
-allowed_mime_types = ["application/pdf"]
+allowed_mime_types = ["application/pdf", "image/png"]
 
 # Image transformation API is available to Supabase Pro plan.
 # [storage.image_transformation]

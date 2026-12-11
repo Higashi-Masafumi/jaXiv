@@ -86,6 +86,7 @@ class IBlogPostRepository(ABC):
 		...
 
 	async def lock_arxiv_generation(self, paper_id: ArxivPaperId) -> None:
+		"""Serialize generation of a shared article until the generating transaction ends."""
 		raise NotImplementedError
 
 	@abstractmethod

@@ -1,6 +1,6 @@
 from application.services import GenerationView, GenerationViewService
-from application.services.generation_quota import GenerationQuota
 from application.unit_of_works import GenerationJobUnitOfWork
+from domain.value_objects.blog_generation_quota import BlogGenerationQuota
 from domain.entities import AuthUser, GenerationJob
 from domain.errors import (
 	GenerationKindDisabledError,
@@ -26,7 +26,7 @@ class RequestGenerationUseCase:
 		enabled_kinds: frozenset[GenerationKind],
 	):
 		self._generation_job_unit_of_work = generation_job_unit_of_work
-		self._quota = GenerationQuota(usage_repository)
+		self._usage_repository = usage_repository
 		self._generation_view_service = generation_view_service
 		self._enabled_kinds = enabled_kinds
 
@@ -53,9 +53,12 @@ class RequestGenerationUseCase:
 				return view
 
 			requested = GenerationJob.request(uploaded_pdf.id, kind, auth_user.user_id)
-			await self._quota.ensure_capacity(
-				uow.generation_job_repository, auth_user, requested.created_at
+			limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
+			quota = BlogGenerationQuota(admitted_at=requested.created_at, limit=limit)
+			count = await uow.generation_job_repository.count_monthly_slots_since(
+				auth_user.user_id, quota.month_start
 			)
+			quota.ensure_slot_available(count)
 
 			state = await uow.generation_job_repository.add_unless_active(requested)
 			# A concurrent request got there first: share its job, which sent the message.
