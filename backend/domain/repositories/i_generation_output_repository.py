@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 
+from domain.entities.blog import BlogPost
 from domain.entities.generation_job import GenerationJob
 
 
@@ -7,8 +8,8 @@ class IGenerationOutputRepository(ABC):
 	"""Current outputs: one blog post and one translated PDF per document and language."""
 
 	@abstractmethod
-	async def save_blog_post(self, job: GenerationJob, content: str) -> None:
-		"""Make ``content`` the current blog post of the job's document and language."""
+	async def save_blog_post(self, job: GenerationJob, post: BlogPost) -> None:
+		"""Make ``post`` the current blog post of the job's document and language."""
 		...
 
 	@abstractmethod

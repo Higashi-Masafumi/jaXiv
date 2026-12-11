@@ -66,6 +66,16 @@ class PostgresUploadedPdfRepository(IUploadedPdfRepository):
 		row = result.scalars().one_or_none()
 		return self._to_entity(row) if row is not None else None
 
+	async def find_by_public_id(self, pdf_id: str) -> UploadedPdf | None:
+		result = await self._session.execute(
+			select(DocumentModel).where(
+				col(DocumentModel.public_id) == pdf_id,
+				col(DocumentModel.source_type) == DocumentSourceType.UPLOAD.value,
+			)
+		)
+		row = result.scalars().one_or_none()
+		return self._to_entity(row) if row is not None else None
+
 	async def find_by_owner(self, pdf_id: PdfPaperId, owner_id: UserId) -> UploadedPdf | None:
 		stmt = self._owned_by(owner_id).where(col(DocumentModel.public_id) == str(pdf_id))
 		result = await self._session.execute(stmt)

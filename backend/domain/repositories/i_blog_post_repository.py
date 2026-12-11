@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from domain.value_objects.arxiv_paper_id import ArxivPaperId
 from domain.entities.blog import BlogPost
 from domain.value_objects.blog_source_type import BlogSourceType
 from domain.value_objects.user_id import UserId
@@ -83,6 +84,9 @@ class IBlogPostRepository(ABC):
 		``created_at`` descending and limited to ``limit``.
 		"""
 		...
+
+	async def lock_arxiv_generation(self, paper_id: ArxivPaperId) -> None:
+		raise NotImplementedError
 
 	@abstractmethod
 	async def save(self, blog_post: BlogPost) -> BlogPost:

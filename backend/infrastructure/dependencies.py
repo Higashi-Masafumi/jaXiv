@@ -14,6 +14,7 @@ from application.unit_of_works import (
 	GenerationJobUnitOfWork,
 	UploadedPdfUnitOfWork,
 )
+from application.services.private_pdf_blog_assets import PrivatePdfBlogAssets
 from application.usecase import (
 	ArxivRedirector,
 	ChatWithPaperUseCase,
@@ -427,17 +428,19 @@ async def get_list_my_blog_posts(
 
 
 async def get_get_my_generation_count(
+	session: Annotated[AsyncSession, Depends(get_async_session)],
 	blog_post_repository: Annotated[IBlogPostRepository, Depends(get_blog_post_repository)],
 	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
 ) -> GetMyGenerationCountUseCase:
 	return GetMyGenerationCountUseCase(
+		generation_jobs=PostgresGenerationJobRepository(session),
 		blog_post_repository=blog_post_repository,
 		usage_repository=usage_repository,
 	)
 
 
 async def get_generate_blog_post(
-	blog_post_repository: Annotated[IBlogPostRepository, Depends(get_blog_post_repository)],
+	blog_post_unit_of_work: Annotated[BlogPostUnitOfWork, Depends(get_sse_blog_post_unit_of_work)],
 	blog_post_generator: Annotated[IBlogPostGenerator, Depends(get_blog_post_generator)],
 	arxiv_source_fetcher: Annotated[IArxivSourceFetcher, Depends(get_arxiv_source_fetcher)],
 	figure_storage_repository: Annotated[
@@ -452,7 +455,7 @@ async def get_generate_blog_post(
 	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
 ) -> GenerateBlogPostUseCase:
 	return GenerateBlogPostUseCase(
-		blog_post_repository=blog_post_repository,
+		blog_post_unit_of_work=blog_post_unit_of_work,
 		blog_post_generator=blog_post_generator,
 		arxiv_source_fetcher=arxiv_source_fetcher,
 		figure_storage_repository=figure_storage_repository,
@@ -493,7 +496,7 @@ def get_sse_generate_blog_post(
 
 
 async def get_generate_blog_post_from_pdf(
-	blog_post_repository: Annotated[IBlogPostRepository, Depends(get_blog_post_repository)],
+	blog_post_unit_of_work: Annotated[BlogPostUnitOfWork, Depends(get_sse_blog_post_unit_of_work)],
 	blog_post_generator: Annotated[IPdfBlogPostGenerator, Depends(get_pdf_blog_post_generator)],
 	figure_analyzer: Annotated[IPdfFigureAnalyzer, Depends(get_pdf_figure_analyzer)],
 	figure_storage_repository: Annotated[
@@ -507,7 +510,7 @@ async def get_generate_blog_post_from_pdf(
 	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
 ) -> GenerateBlogPostFromPdfUseCase:
 	return GenerateBlogPostFromPdfUseCase(
-		blog_post_repository=blog_post_repository,
+		blog_post_unit_of_work=blog_post_unit_of_work,
 		blog_post_generator=blog_post_generator,
 		figure_analyzer=figure_analyzer,
 		figure_storage_repository=figure_storage_repository,
@@ -718,6 +721,14 @@ async def get_generation_job_repository(
 	session: Annotated[AsyncSession, Depends(get_async_session)],
 ) -> IGenerationJobRepository:
 	return PostgresGenerationJobRepository(session=session)
+
+
+def get_private_pdf_blog_assets(
+	storage: Annotated[IUploadedPdfStorageRepository, Depends(get_uploaded_pdf_storage_repository)],
+	pdfs: Annotated[IUploadedPdfRepository, Depends(get_uploaded_pdf_repository)],
+	jobs: Annotated[IGenerationJobRepository, Depends(get_generation_job_repository)],
+) -> PrivatePdfBlogAssets:
+	return PrivatePdfBlogAssets(storage, pdfs, jobs)
 
 
 def get_list_my_uploaded_pdfs(

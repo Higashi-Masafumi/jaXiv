@@ -32,6 +32,7 @@ class RagSearchTextUseCase:
 		paper_id: str,
 		query: str,
 		limit: int = 5,
+		revision: str | None = None,
 	) -> RagSearchTextResult:
 		blog_paper_id = BlogPaperId.from_raw(paper_id)
 		emb = await self._query_embedding.embed_query(query, 'bge')
@@ -39,6 +40,7 @@ class RagSearchTextUseCase:
 			blog_paper_id.root,
 			emb,
 			limit=limit,
+			revision=revision,
 		)
 		return RagSearchTextResult(
 			chunks=[RagTextHit(text=c.text, page_number=c.page_number) for c in chunks]

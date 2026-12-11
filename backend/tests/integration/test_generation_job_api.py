@@ -303,11 +303,22 @@ def test_monthly_limit_counts_both_kinds(
 	pdf_api: TestClient, db: PgConnection, current_user: CurrentUser, pdf_id: str, kind: str
 ) -> None:
 	assert current_user.user_id is not None
-	# Failed jobs still count: the limit is on requests, not on results.
 	for index in range(FREE_MONTHLY_LIMIT):
-		_insert_finished_job(
-			db, pdf_id, 'blog' if index % 2 else 'translation', 'failed', current_user.user_id
+		# Use the other kind for the target document so a cached success cannot
+		# bypass the quota check.
+		counted_kind = (
+			('translation' if kind == 'blog' else 'blog')
+			if index == 0
+			else ('blog' if index % 2 else 'translation')
 		)
+		counted_pdf_id = pdf_id
+		if counted_kind == kind:
+			registered = pdf_api.post(
+				'/api/v1/pdfs',
+				files={'file': ('example.pdf', pdf_samples.text_pdf(), 'application/pdf')},
+			)
+			counted_pdf_id = registered.json()['pdf_id']
+		_insert_finished_job(db, counted_pdf_id, counted_kind, 'succeeded', current_user.user_id)
 
 	response = _request(pdf_api, pdf_id, kind, retry_failed=True)
 
@@ -315,6 +326,23 @@ def test_monthly_limit_counts_both_kinds(
 	assert response.json()['detail'] == {'reason': 'limit_exceeded', 'monthly': FREE_MONTHLY_LIMIT}
 	assert _job_count(db) == FREE_MONTHLY_LIMIT
 	assert _queue_messages(db) == []
+
+
+@pytest.mark.parametrize('kind', ['blog', 'translation'])
+def test_failed_generation_releases_monthly_quota(
+	pdf_api: TestClient, db: PgConnection, current_user: CurrentUser, pdf_id: str, kind: str
+) -> None:
+	assert current_user.user_id is not None
+	other_kind = 'translation' if kind == 'blog' else 'blog'
+	for _ in range(FREE_MONTHLY_LIMIT - 1):
+		_insert_finished_job(db, pdf_id, other_kind, 'succeeded', current_user.user_id)
+	failed_id = _insert_finished_job(db, pdf_id, kind, 'failed', current_user.user_id)
+
+	response = _request(pdf_api, pdf_id, kind, retry_failed=True)
+
+	assert response.status_code == 202
+	assert response.json()['generation_id'] != str(failed_id)
+	assert len(_queue_messages(db)) == 1
 
 
 def test_unknown_kind_is_rejected(pdf_api: TestClient, pdf_id: str) -> None:

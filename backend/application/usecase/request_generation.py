@@ -1,11 +1,9 @@
-from datetime import UTC, datetime
-
-from application.unit_of_works import GenerationJobUnitOfWork
 from application.services import GenerationView, GenerationViewService
+from application.services.generation_quota import GenerationQuota
+from application.unit_of_works import GenerationJobUnitOfWork
 from domain.entities import AuthUser, GenerationJob
 from domain.errors import (
 	GenerationKindDisabledError,
-	GenerationLimitExceededError,
 	UploadedPdfNotFoundError,
 )
 from domain.gateways import GenerationMessage
@@ -28,7 +26,7 @@ class RequestGenerationUseCase:
 		enabled_kinds: frozenset[GenerationKind],
 	):
 		self._generation_job_unit_of_work = generation_job_unit_of_work
-		self._usage_repository = usage_repository
+		self._quota = GenerationQuota(usage_repository)
 		self._generation_view_service = generation_view_service
 		self._enabled_kinds = enabled_kinds
 
@@ -43,6 +41,7 @@ class RequestGenerationUseCase:
 			)
 			if uploaded_pdf is None:
 				raise UploadedPdfNotFoundError(str(pdf_id))
+			await uow.generation_job_repository.lock_user_admission(auth_user.user_id)
 			latest = await uow.generation_job_repository.find_latest_state(
 				uploaded_pdf.id, kind, LanguageCode(LanguageCode.JAPANESE)
 			)
@@ -53,17 +52,11 @@ class RequestGenerationUseCase:
 				(view,) = await self._generation_view_service.to_views([latest])
 				return view
 
-			limit = await self._usage_repository.get_blog_monthly_limit(auth_user)
-			month_start = datetime.now(UTC).replace(
-				day=1, hour=0, minute=0, second=0, microsecond=0
-			)
-			count = await uow.generation_job_repository.count_requested_since(
-				auth_user.user_id, since=month_start
-			)
-			if limit.is_exceeded(count):
-				raise GenerationLimitExceededError(monthly_count=count, limit=limit.value or 0)
-
 			requested = GenerationJob.request(uploaded_pdf.id, kind, auth_user.user_id)
+			await self._quota.ensure_capacity(
+				uow.generation_job_repository, auth_user, requested.created_at
+			)
+
 			state = await uow.generation_job_repository.add_unless_active(requested)
 			# A concurrent request got there first: share its job, which sent the message.
 			if state.job.id != requested.id:

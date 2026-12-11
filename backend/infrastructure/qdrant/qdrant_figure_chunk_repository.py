@@ -6,9 +6,11 @@ from qdrant_client.models import (
 	Distance,
 	FieldCondition,
 	Filter,
+	IsEmptyCondition,
 	Fusion,
 	FusionQuery,
 	MatchValue,
+	PayloadField,
 	PayloadSchemaType,
 	PointStruct,
 	Prefetch,
@@ -44,8 +46,8 @@ class QdrantFigureChunkRepository(IFigureChunkRepository):
 	IMAGE_DIM = 768
 	CAPTION_DIM = 768
 
-	def __init__(self) -> None:
-		self._client = QdrantClient(
+	def __init__(self, client: QdrantClient | None = None) -> None:
+		self._client = client or QdrantClient(
 			url=qdrant_config.qdrant_url.get_secret_value(),
 			api_key=qdrant_config.qdrant_api_key.get_secret_value(),
 		)
@@ -66,7 +68,7 @@ class QdrantFigureChunkRepository(IFigureChunkRepository):
 			field_schema=PayloadSchemaType.KEYWORD,
 		)
 
-	async def save(self, chunk: DocumentFigureChunk) -> None:
+	async def save(self, chunk: DocumentFigureChunk, *, revision: str | None = None) -> None:
 		self._client.upsert(
 			collection_name=qdrant_config.figure_collection_name,
 			points=[
@@ -78,6 +80,7 @@ class QdrantFigureChunkRepository(IFigureChunkRepository):
 					},
 					payload={
 						'paper_id': chunk.paper_id.root,
+						'revision': revision,
 						'image_url': str(chunk.image_url.root),
 						'caption': chunk.caption,
 						'page_number': chunk.page_number,
@@ -141,6 +144,8 @@ class QdrantFigureChunkRepository(IFigureChunkRepository):
 		query_embeddings: Embedding,
 		mode: FigureSearchMode = 'hybrid',
 		limit: int = 5,
+		*,
+		revision: str | None = None,
 	) -> list[DocumentFigureChunk]:
 		points = self._search(
 			query_embeddings,
@@ -148,7 +153,12 @@ class QdrantFigureChunkRepository(IFigureChunkRepository):
 			limit,
 			with_vectors=True,
 			query_filter=Filter(
-				must=[FieldCondition(key='paper_id', match=MatchValue(value=paper_id.root))]
+				must=[
+					FieldCondition(key='paper_id', match=MatchValue(value=paper_id.root)),
+					FieldCondition(key='revision', match=MatchValue(value=revision))
+					if revision is not None
+					else IsEmptyCondition(is_empty=PayloadField(key='revision')),
+				],
 			),
 		)
 		out: list[DocumentFigureChunk] = []
@@ -178,7 +188,13 @@ class QdrantFigureChunkRepository(IFigureChunkRepository):
 		limit: int = 20,
 	) -> list[GlobalFigureHit]:
 		# No paper_id filter: search figures across every paper.
-		points = self._search(query_embeddings, mode, limit, with_vectors=False)
+		points = self._search(
+			query_embeddings,
+			mode,
+			limit,
+			with_vectors=False,
+			query_filter=Filter(must=[IsEmptyCondition(is_empty=PayloadField(key='revision'))]),
+		)
 		out: list[GlobalFigureHit] = []
 		for point in points:
 			if point.payload is None:

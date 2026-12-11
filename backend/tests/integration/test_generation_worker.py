@@ -14,6 +14,7 @@ import pymupdf
 import psycopg2
 import pytest
 import yaml
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg2.extensions import connection as PgConnection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -40,6 +41,7 @@ from infrastructure.postgres.repositories import PostgresGenerationJobRepository
 from infrastructure.s3 import S3UploadedPdfStorageRepository
 from infrastructure.s3.config import S3StorageConfig
 from tests import pdf_samples
+from tests.integration.conftest import CurrentUser
 from worker import GenerationWorker
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -525,3 +527,206 @@ def test_worker_process_starts_and_stops_on_sigterm(
 
 
 # endregion
+
+
+def test_pdf_blog_retry_publishes_one_private_article_and_one_index_revision(
+	pdf_api: TestClient,
+	db: PgConnection,
+	session_factory: async_sessionmaker[AsyncSession],
+	private_bucket: S3StorageConfig,
+	current_user: CurrentUser,
+) -> None:
+	from unittest.mock import AsyncMock
+
+	from qdrant_client import QdrantClient
+
+	from domain.entities.figure import FigureWithEmbedding
+	from domain.entities.pdf_paper import PdfPaperMetadata
+	from domain.entities.text_chunk import TextChunkWithEmbedding
+	from domain.gateways import IPdfBlogPostGenerator, IPdfChunkAnalyzer, IPdfFigureAnalyzer
+	from domain.value_objects.embedding import Embedding
+	from infrastructure.dependencies import (
+		get_figure_chunk_repository,
+		get_query_embedding_gateway,
+		get_text_chunk_repository,
+	)
+	from infrastructure.generation.pdf_blog import PdfBlogHandler
+	from infrastructure.qdrant.qdrant_figure_chunk_repository import QdrantFigureChunkRepository
+	from infrastructure.qdrant.qdrant_text_chunk_repository import QdrantTextChunkRepository
+
+	pdf_id, job_id = _accept(pdf_api)
+	vector = Embedding([1.0] + [0.0] * 767)
+	attempt = 0
+
+	async def analyze(pdf: Path, images: Path) -> list[FigureWithEmbedding]:
+		nonlocal attempt
+		attempt += 1
+		assert pdf.read_bytes().startswith(b'%PDF')
+		path = images / 'figure.png'
+		path.write_bytes(b'figure bytes')
+		return [
+			FigureWithEmbedding(
+				image_path=path,
+				caption=f'attempt {attempt}',
+				figure_number=1,
+				page_number=1,
+				image_embeddings=vector,
+				caption_embeddings=vector,
+			)
+		]
+
+	figure_analyzer = AsyncMock(spec=IPdfFigureAnalyzer)
+	figure_analyzer.analyze_figures.side_effect = analyze
+	chunk_analyzer = AsyncMock(spec=IPdfChunkAnalyzer)
+	chunk_analyzer.analyze_chunks.return_value = [
+		TextChunkWithEmbedding(text='private indexed text', page_number=1, embeddings=vector)
+	]
+	generator = AsyncMock(spec=IPdfBlogPostGenerator)
+	generator.generate_from_pdf.side_effect = [
+		RetryableGenerationError('timeout', 'try again'),
+		(PdfPaperMetadata(title='Private blog'), '![figure](https://private-figure.invalid/0.png)'),
+	]
+	text_index = QdrantTextChunkRepository(QdrantClient(':memory:'))
+	figure_index = QdrantFigureChunkRepository(QdrantClient(':memory:'))
+	text_index.ensure_collection()
+	figure_index.ensure_collection()
+	query_embedding = AsyncMock()
+	query_embedding.embed_query.return_value = vector
+	app = pdf_api.app
+	assert isinstance(app, FastAPI)
+	app.dependency_overrides[get_text_chunk_repository] = lambda: text_index
+	app.dependency_overrides[get_figure_chunk_repository] = lambda: figure_index
+	app.dependency_overrides[get_query_embedding_gateway] = lambda: query_embedding
+
+	handler = PdfBlogHandler(
+		storage=S3UploadedPdfStorageRepository(private_bucket),
+		generator=generator,
+		chunk_analyzer=chunk_analyzer,
+		figure_analyzer=figure_analyzer,
+		text_index=text_index,
+		figure_index=figure_index,
+	)
+	worker = _worker(session_factory, [handler])
+	owner = current_user.user_id
+
+	assert asyncio.run(worker.run_once())
+	assert pdf_api.get(f'/api/v1/blog/{pdf_id}').status_code == 404
+	assert asyncio.run(worker.run_once())
+	assert not asyncio.run(worker.run_once())
+	assert _job(db, job_id)[:3] == ('succeeded', 2, 100)
+	assert _count(db, 'SELECT count(*) FROM blog_posts') == 1
+
+	detail = pdf_api.get(f'/api/v1/blog/{pdf_id}')
+	assert detail.status_code == 200
+	article = detail.json()
+	assert article['paper_id'] == pdf_id
+	assert article['title'] == 'Private blog'
+	assert 'private-figure.invalid' not in article['content']
+	assert httpx.get(article['source_url']).content.startswith(b'%PDF')
+	image = pdf_api.post(f'/api/v1/blog/{pdf_id}/rag/image', json={'query': 'figure'}).json()
+	assert [item['caption'] for item in image['items']] == ['attempt 2']
+	image_url = image['items'][0]['image_url']
+	assert httpx.get(image_url).content == b'figure bytes'
+	assert httpx.get(image_url.split('?')[0]).status_code in {400, 401, 403, 404}
+	text = pdf_api.post(f'/api/v1/blog/{pdf_id}/rag/text', json={'query': 'text'}).json()
+	assert [chunk['text'] for chunk in text['chunks']] == ['private indexed text']
+	assert [item['paper_id'] for item in pdf_api.get('/api/v1/blog/my').json()['items']] == [pdf_id]
+	assert asyncio.run(figure_index.query_global(vector)) == []
+
+	for denied in (uuid.uuid4(), None):
+		current_user.user_id = denied
+		assert pdf_api.get(f'/api/v1/blog/{pdf_id}').status_code == 404
+		assert (
+			pdf_api.post(f'/api/v1/blog/{pdf_id}/rag/image', json={'query': 'figure'}).status_code
+			== 404
+		)
+		assert (
+			pdf_api.post(f'/api/v1/blog/{pdf_id}/rag/text', json={'query': 'text'}).status_code
+			== 404
+		)
+	current_user.user_id = owner
+
+
+def test_legacy_pdf_and_queue_admission_share_capacity_during_worker_retry(
+	pdf_api: TestClient,
+	db: PgConnection,
+	session_factory: async_sessionmaker[AsyncSession],
+	current_user: CurrentUser,
+) -> None:
+	from unittest.mock import AsyncMock
+
+	from domain.entities.pdf_paper import PdfPaperMetadata
+	from domain.gateways import IPdfBlogPostGenerator, IPdfChunkAnalyzer, IPdfFigureAnalyzer
+	from domain.repositories import IFigureStorageRepository
+	from infrastructure.dependencies import (
+		get_figure_chunk_repository,
+		get_figure_storage_repository,
+		get_pdf_blog_post_generator,
+		get_pdf_chunk_analyzer,
+		get_pdf_figure_analyzer,
+		get_text_chunk_repository,
+	)
+
+	pdf_id, job_id = _accept(pdf_api)
+	with db.cursor() as cur:
+		cur.execute(
+			"""INSERT INTO blogpostcontentmodel (id, paper_id, content, user_id, created_at, updated_at)
+			SELECT gen_random_uuid(), 'prior-' || n, '', %s, now(), now()
+			FROM generate_series(1, 8) AS n""",
+			(str(current_user.user_id),),
+		)
+
+	app = pdf_api.app
+	assert isinstance(app, FastAPI)
+	figure_analyzer = AsyncMock(spec=IPdfFigureAnalyzer)
+	figure_analyzer.analyze_figures.return_value = []
+	chunk_analyzer = AsyncMock(spec=IPdfChunkAnalyzer)
+	chunk_analyzer.analyze_chunks.return_value = []
+	storage = AsyncMock(spec=IFigureStorageRepository)
+	storage.upload_pdf.return_value = None
+	generator = AsyncMock(spec=IPdfBlogPostGenerator)
+	app.dependency_overrides[get_pdf_blog_post_generator] = lambda: generator
+	app.dependency_overrides[get_pdf_figure_analyzer] = lambda: figure_analyzer
+	app.dependency_overrides[get_pdf_chunk_analyzer] = lambda: chunk_analyzer
+	app.dependency_overrides[get_figure_storage_repository] = lambda: storage
+	app.dependency_overrides[get_text_chunk_repository] = lambda: AsyncMock()
+	app.dependency_overrides[get_figure_chunk_repository] = lambda: AsyncMock()
+	handler = FakeHandler(GenerationKind.BLOG, [RetryableGenerationError('timeout', 'retry'), None])
+	worker = _worker(session_factory, [handler])
+
+	async def scenario() -> tuple[httpx.Response, httpx.Response]:
+		legacy_started = asyncio.Event()
+		release_legacy = asyncio.Event()
+
+		async def generate(*args: object, **kwargs: object) -> tuple[PdfPaperMetadata, str]:
+			legacy_started.set()
+			await release_legacy.wait()
+			return PdfPaperMetadata(title='Legacy PDF'), '# Legacy PDF'
+
+		generator.generate_from_pdf.side_effect = generate
+		transport = httpx.ASGITransport(app=app)
+		async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
+			legacy = asyncio.create_task(
+				client.post(
+					'/api/v1/blog/pdf',
+					files={'file': ('legacy.pdf', pdf_samples.text_pdf(), 'application/pdf')},
+				)
+			)
+			await asyncio.wait_for(legacy_started.wait(), timeout=5)
+			queued = asyncio.create_task(
+				client.post(f'/api/v1/pdfs/{pdf_id}/jobs', json={'kind': 'translation'})
+			)
+			try:
+				assert await worker.run_once()
+				assert await worker.run_once()
+			finally:
+				release_legacy.set()
+			return await legacy, await queued
+
+	legacy, queued = asyncio.run(scenario())
+	assert legacy.status_code == 200
+	assert queued.status_code == 429
+	assert queued.json()['detail'] == {'reason': 'limit_exceeded', 'monthly': 10}
+	assert _job(db, job_id)[:3] == ('succeeded', 2, 100)
+	assert _count(db, 'SELECT count(*) FROM generation_jobs') == 1
+	assert pdf_api.get('/api/v1/blog/my/generation-count').json()['monthly'] == 10

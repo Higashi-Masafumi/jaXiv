@@ -6,7 +6,9 @@ from qdrant_client.models import (
 	Distance,
 	FieldCondition,
 	Filter,
+	IsEmptyCondition,
 	MatchValue,
+	PayloadField,
 	PayloadSchemaType,
 	PointStruct,
 	VectorParams,
@@ -28,8 +30,8 @@ class QdrantTextChunkRepository(ITextChunkRepository):
 
 	VECTOR_DIM = 768
 
-	def __init__(self) -> None:
-		self._client = QdrantClient(
+	def __init__(self, client: QdrantClient | None = None) -> None:
+		self._client = client or QdrantClient(
 			url=qdrant_config.qdrant_url.get_secret_value(),
 			api_key=qdrant_config.qdrant_api_key.get_secret_value(),
 		)
@@ -47,7 +49,7 @@ class QdrantTextChunkRepository(ITextChunkRepository):
 			field_schema=PayloadSchemaType.KEYWORD,
 		)
 
-	async def save(self, chunk: DocumentTextChunk) -> None:
+	async def save(self, chunk: DocumentTextChunk, *, revision: str | None = None) -> None:
 		self._client.upsert(
 			collection_name=qdrant_config.text_collection_name,
 			points=[
@@ -56,6 +58,7 @@ class QdrantTextChunkRepository(ITextChunkRepository):
 					vector=chunk.embeddings.root,
 					payload={
 						'paper_id': chunk.paper_id.root,
+						'revision': revision,
 						'text': chunk.text,
 						'page_number': chunk.page_number,
 						'chunk_type': chunk.chunk_type,
@@ -69,12 +72,19 @@ class QdrantTextChunkRepository(ITextChunkRepository):
 		paper_id: ArxivPaperId | PdfPaperId,
 		query_embeddings: Embedding,
 		limit: int = 5,
+		*,
+		revision: str | None = None,
 	) -> list[DocumentTextChunk]:
 		response = self._client.query_points(
 			collection_name=qdrant_config.text_collection_name,
 			query=query_embeddings.root,
 			query_filter=Filter(
-				must=[FieldCondition(key='paper_id', match=MatchValue(value=paper_id.root))]
+				must=[
+					FieldCondition(key='paper_id', match=MatchValue(value=paper_id.root)),
+					FieldCondition(key='revision', match=MatchValue(value=revision))
+					if revision is not None
+					else IsEmptyCondition(is_empty=PayloadField(key='revision')),
+				],
 			),
 			limit=limit,
 			with_payload=True,

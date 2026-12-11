@@ -305,6 +305,11 @@
       "post": {
         "summary": "Rag Search Text",
         "operationId": "rag_search_text_api_v1_blog__paper_id__rag_text_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "paper_id",
@@ -356,6 +361,11 @@
       "post": {
         "summary": "Rag Search Image",
         "operationId": "rag_search_image_api_v1_blog__paper_id__rag_image_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "paper_id",

@@ -235,6 +235,7 @@ export const ragSearchTextApiV1BlogPaperIdRagTextPost = <
     RagSearchTextApiV1BlogPaperIdRagTextPostErrors,
     ThrowOnError
   >({
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/blog/{paper_id}/rag/text',
     ...options,
     headers: {
@@ -259,6 +260,7 @@ export const ragSearchImageApiV1BlogPaperIdRagImagePost = <
     RagSearchImageApiV1BlogPaperIdRagImagePostErrors,
     ThrowOnError
   >({
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/blog/{paper_id}/rag/image',
     ...options,
     headers: {

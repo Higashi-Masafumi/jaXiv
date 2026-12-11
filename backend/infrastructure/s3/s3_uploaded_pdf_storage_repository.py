@@ -25,7 +25,9 @@ class S3UploadedPdfStorageRepository(IUploadedPdfStorageRepository):
 					Bucket=self._bucket_name,
 					Key=object_key,
 					Body=body,
-					ContentType='application/pdf',
+					ContentType='image/png'
+					if file_path.suffix.lower() == '.png'
+					else 'application/pdf',
 				)
 
 	async def download(self, object_key: str, file_path: Path) -> None:

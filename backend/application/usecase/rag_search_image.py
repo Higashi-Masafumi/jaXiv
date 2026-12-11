@@ -33,6 +33,7 @@ class RagSearchImageUseCase:
 		paper_id: str,
 		query: str,
 		limit: int = 5,
+		revision: str | None = None,
 	) -> RagSearchImageResult:
 		blog_paper_id = BlogPaperId.from_raw(paper_id)
 		emb = await self._query_embedding.embed_query(query, 'nomic')
@@ -41,6 +42,7 @@ class RagSearchImageUseCase:
 			emb,
 			mode='hybrid',
 			limit=limit,
+			revision=revision,
 		)
 		return RagSearchImageResult(
 			items=[

@@ -2,6 +2,7 @@ from abc import ABC
 from types import TracebackType
 from typing import Self
 
+from anyio import CancelScope
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
@@ -23,8 +24,10 @@ class SqlAlchemyUnitOfWorkBase(ABC):
 		exc_value: BaseException | None,
 		traceback: TracebackType | None,
 	) -> None:
-		if exc_type is not None:
-			await self._session.rollback()
-		else:
-			await self._session.commit()
-		await self._session.close()
+		try:
+			if exc_type is None:
+				await self._session.commit()
+		finally:
+			# Closing rolls back any open transaction, including on SSE disconnect.
+			with CancelScope(shield=True):
+				await self._session.close()
