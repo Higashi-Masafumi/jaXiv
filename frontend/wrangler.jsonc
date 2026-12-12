@@ -6,8 +6,8 @@
     "enabled": true,
   },
   "vars": {
-    "API_BASE_URL": "https://arxiv-translation-service.onrender.com",
-    "VITE_API_BASE_URL": "https://arxiv-translation-service.onrender.com",
+    "API_BASE_URL": "https://jaxiv-backend-v44hqzimha-an.a.run.app",
+    "VITE_API_BASE_URL": "https://jaxiv-backend-v44hqzimha-an.a.run.app",
   },
   "main": "./workers/app.ts",
   "compatibility_flags": ["nodejs_compat"],
@@ -17,8 +17,4 @@
       "custom_domain": true,
     },
   ],
-  // Render 無料プランのスピンダウン(15分)対策。10分ごとに backend を ping してウォーム状態を維持する。
-  "triggers": {
-    "crons": ["*/10 * * * *"],
-  },
 }
