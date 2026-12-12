@@ -1,27 +1,59 @@
-import { useState } from 'react'
-import { Link, redirect, useFetcher } from 'react-router'
+import { Suspense, useState } from 'react'
+import {
+  Await,
+  Link,
+  redirect,
+  useFetcher,
+  useSearchParams,
+} from 'react-router'
 
-import { listMyPdfsApiV1PdfsGet, registerPdfApiV1PdfsPost } from '~/api/sdk.gen'
+import {
+  listMyBlogsApiV1BlogMyGet,
+  listMyPdfsApiV1PdfsGet,
+  registerPdfApiV1PdfsPost,
+} from '~/api/sdk.gen'
+import type { PaginatedBlogPostResponseSchema } from '~/api/types.gen'
 import {
   BlogListPagination,
   parsePageParams,
 } from '~/components/blog/blog-list-pagination'
+import { BlogPostCard } from '~/components/blog/blog-post-card'
+import { BlogListSkeleton } from '~/components/blog/blog-card-skeleton'
 import { PageHeader } from '~/components/page-header'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import type { Route } from './+types/my-pdf'
 
 export function meta() {
-  return [{ title: 'マイPDF | jaXiv' }]
+  return [{ title: 'マイ論文 | jaXiv' }]
 }
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs) {
-  const { page, pageSize } = parsePageParams(new URL(request.url))
+  const url = new URL(request.url)
+  const { page, pageSize } = parsePageParams(url)
   const { data, response } = await listMyPdfsApiV1PdfsGet({
     query: { page: Number.isSafeInteger(page) ? page : 1, page_size: pageSize },
     signal: request.signal,
   })
-  return { data, status: response?.status }
+  const status = response?.status
+  const blogPage = Number(url.searchParams.get('blog_page') ?? 1)
+  const blogPageSize = Number(url.searchParams.get('blog_page_size') ?? 10)
+  const pastBlogs =
+    status === 401 || status === 403
+      ? undefined
+      : listMyBlogsApiV1BlogMyGet({
+          query: {
+            page: Number.isSafeInteger(blogPage) && blogPage > 0 ? blogPage : 1,
+            page_size:
+              Number.isInteger(blogPageSize) &&
+              blogPageSize > 0 &&
+              blogPageSize <= 100
+                ? blogPageSize
+                : 10,
+          },
+          signal: request.signal,
+        }).then(result => result.data)
+  return { data, status, pastBlogs }
 }
 
 function registrationError(error: unknown) {
@@ -66,20 +98,93 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
   }
 }
 
+function PastBlogs({
+  blogs,
+}: {
+  blogs: Promise<PaginatedBlogPostResponseSchema | undefined>
+}) {
+  const [searchParams] = useSearchParams()
+
+  function pageLink(page: number) {
+    const params = new URLSearchParams(searchParams)
+    params.set('blog_page', String(page))
+    return `?${params}#past-blogs`
+  }
+
+  return (
+    <section aria-labelledby="past-blogs" className="space-y-3 border-t pt-6">
+      <h2 id="past-blogs" className="text-lg font-semibold">
+        過去に作成したブログ
+      </h2>
+      <Suspense fallback={<BlogListSkeleton />}>
+        <Await resolve={blogs}>
+          {data => {
+            if (!data)
+              return <p role="alert">過去のブログを読み込めませんでした。</p>
+            if (!data.total)
+              return (
+                <p className="text-sm text-muted-foreground">
+                  過去に作成したブログはありません。
+                </p>
+              )
+            return (
+              <>
+                <ul className="grid gap-3 sm:grid-cols-2">
+                  {data.items.map(post => (
+                    <li key={post.paper_id}>
+                      <BlogPostCard post={post} showPaperId={false} />
+                    </li>
+                  ))}
+                </ul>
+                {data.total_pages > 1 && (
+                  <nav
+                    aria-label="過去のブログのページ"
+                    className="flex flex-wrap gap-4 text-sm"
+                  >
+                    {data.page > 1 && (
+                      <Link
+                        className="text-primary underline"
+                        to={pageLink(data.page - 1)}
+                      >
+                        前のページ
+                      </Link>
+                    )}
+                    <span>
+                      {data.page} / {data.total_pages}
+                    </span>
+                    {data.page < data.total_pages && (
+                      <Link
+                        className="text-primary underline"
+                        to={pageLink(data.page + 1)}
+                      >
+                        次のページ
+                      </Link>
+                    )}
+                  </nav>
+                )}
+              </>
+            )
+          }}
+        </Await>
+      </Suspense>
+    </section>
+  )
+}
+
 export default function MyPdf({ loaderData }: Route.ComponentProps) {
   const upload = useFetcher<typeof clientAction>()
   const [selected, setSelected] = useState(false)
   const [showError, setShowError] = useState(false)
-  const { data, status } = loaderData
+  const { data, status, pastBlogs } = loaderData
   const uploading = upload.state !== 'idle'
 
   return (
     <main className="h-full overflow-y-auto px-4 pb-10 pt-14 sm:px-6 sm:py-10">
       <div className="mx-auto max-w-4xl space-y-6">
-        <PageHeader title="マイPDF" />
+        <PageHeader title="マイ論文" />
         {status === 401 || status === 403 ? (
           <p>
-            マイPDFを使うには
+            マイ論文を使うには
             <Link className="text-primary underline" to="/login">
               ログイン
             </Link>
@@ -87,6 +192,7 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
           </p>
         ) : (
           <>
+            <h2 className="text-lg font-semibold">登録済みPDF</h2>
             <upload.Form
               method="post"
               encType="multipart/form-data"
@@ -153,6 +259,7 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
                 />
               </>
             )}
+            {pastBlogs && <PastBlogs blogs={pastBlogs} />}
           </>
         )}
       </div>

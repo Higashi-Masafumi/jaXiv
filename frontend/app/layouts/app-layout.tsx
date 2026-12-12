@@ -2,7 +2,6 @@ import { NavLink, Outlet, useLocation } from 'react-router'
 import {
   ArchiveIcon,
   BellIcon,
-  BookmarkIcon,
   ChevronRightIcon,
   CrownIcon,
   FileTextIcon,
@@ -110,28 +109,12 @@ function AppSidebar() {
                   <SidebarMenuButton
                     asChild
                     isActive={isNavActive(pathname, '/my-pdf')}
-                    tooltip="マイPDF"
+                    tooltip="マイ論文"
                     className={NAV_ACTIVE_CLASS}
                   >
                     <NavLink to="/my-pdf" onClick={() => setOpenMobile(false)}>
                       <FolderIcon />
-                      <span>マイPDF</span>
-                    </NavLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-
-              {!isAnonymous && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={isNavActive(pathname, '/my-blogs')}
-                    tooltip="マイブログ"
-                    className={NAV_ACTIVE_CLASS}
-                  >
-                    <NavLink to="/my-blogs" end>
-                      <BookmarkIcon />
-                      <span>マイブログ</span>
+                      <span>マイ論文</span>
                     </NavLink>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

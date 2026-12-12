@@ -3,6 +3,7 @@ import { Link, useRevalidator } from 'react-router'
 import { getMyPdfApiV1PdfsPdfIdGet } from '~/api/sdk.gen'
 import { PageHeader } from '~/components/page-header'
 import { Button } from '~/components/ui/button'
+import { blogPostPath } from '~/lib/blog-path'
 import type { Route } from './+types/my-pdf.$pdfId'
 
 export function meta() {
@@ -23,6 +24,10 @@ export async function clientLoader({
 
 export default function MyPdfDetail({ loaderData }: Route.ComponentProps) {
   const { data, status } = loaderData
+  const blog = data?.generations.find(
+    generation =>
+      generation.kind === 'blog' && generation.status === 'succeeded',
+  )
   const revalidator = useRevalidator()
   const refreshing = revalidator.state !== 'idle'
 
@@ -30,7 +35,7 @@ export default function MyPdfDetail({ loaderData }: Route.ComponentProps) {
     <main className="h-full overflow-y-auto px-4 pb-10 pt-14 sm:px-6 sm:py-10">
       <div className="mx-auto max-w-4xl space-y-5">
         <Link to="/my-pdf" className="text-sm text-primary underline">
-          マイPDF一覧へ
+          マイ論文へ
         </Link>
         {data && (
           <div className="break-all">
@@ -46,6 +51,13 @@ export default function MyPdfDetail({ loaderData }: Route.ComponentProps) {
               )}
             </time>
           </p>
+        )}
+        {blog?.blog_post_id && data && (
+          <Button asChild variant="outline">
+            <Link to={blogPostPath(data.pdf_id, 'pdf')}>
+              生成済みブログを開く
+            </Link>
+          </Button>
         )}
         <section aria-labelledby="original-pdf-heading" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
