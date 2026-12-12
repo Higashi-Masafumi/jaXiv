@@ -16,6 +16,7 @@ locals {
     UPLOADED_PDFS_BUCKET_NAME        = "uploaded-pdfs"
     RESEND_FROM_ADDRESS              = "jaXiv <noreply@mail.utstudent-scienceblog.com>"
   }
+  backend_secret_versions = merge({ SUPABASE_URL = "2" }, var.backend_secret_versions)
   backend_secrets = {
     POSTGRES_URL          = "jaxiv-backend-postgres-url"
     QDRANT_URL            = "jaxiv-qdrant-url"
@@ -84,7 +85,7 @@ resource "google_cloud_run_v2_service" "backend" {
           value_source {
             secret_key_ref {
               secret  = env.value
-              version = lookup(var.backend_secret_versions, env.key, "1")
+              version = lookup(local.backend_secret_versions, env.key, "1")
             }
           }
         }
