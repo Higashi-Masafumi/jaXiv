@@ -7,13 +7,28 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin'
 import { cloudflare } from '@cloudflare/vite-plugin'
+import { unstable_readConfig } from 'wrangler'
 const dirname =
   typeof __dirname !== 'undefined'
     ? __dirname
     : path.dirname(fileURLToPath(import.meta.url))
 
+// Workers Builds and Wrangler runtime variables are configured separately.
+const define: Record<string, string> = {}
+if (process.env.WORKERS_CI === '1') {
+  const config = unstable_readConfig({
+    config: path.join(dirname, 'wrangler.jsonc'),
+  })
+  const apiBaseUrl = config.vars.VITE_API_BASE_URL
+  if (typeof apiBaseUrl !== 'string' || !apiBaseUrl) {
+    throw new Error('VITE_API_BASE_URL is required in wrangler.jsonc')
+  }
+  define['import.meta.env.VITE_API_BASE_URL'] = JSON.stringify(apiBaseUrl)
+}
+
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
 export default defineConfig({
+  define,
   plugins: [
     tailwindcss(),
     reactRouter(),
