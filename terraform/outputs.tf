@@ -4,11 +4,6 @@ output "backend_url" {
   value       = google_cloud_run_v2_service.backend.uri
 }
 
-output "frontend_url" {
-  description = "Frontend Cloud Run service URL"
-  value       = google_cloud_run_v2_service.frontend.uri
-}
-
 # Service accounts
 output "cloud_run_service_account" {
   description = "Cloud Run service account email"

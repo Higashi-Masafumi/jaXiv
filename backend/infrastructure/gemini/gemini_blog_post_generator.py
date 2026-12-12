@@ -1,5 +1,7 @@
 import logging
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from logging import getLogger
 from pathlib import Path
 from typing import ClassVar, Final
@@ -32,9 +34,6 @@ class PdfBlogResponse(BaseModel):
 	content: str = Field(description='日本語ブログ記事の Markdown 本文')
 
 
-gemini_config = get_gemini_config()
-
-
 class GeminiBlogPostGenerator(IBlogPostGenerator, IPdfBlogPostGenerator):
 	"""Gateway implementation for generating blog posts using Gemini API."""
 
@@ -42,12 +41,24 @@ class GeminiBlogPostGenerator(IBlogPostGenerator, IPdfBlogPostGenerator):
 
 	def __init__(
 		self,
-		model: str = 'gemini-3-flash-preview',
+		model: str | None = None,
 		max_latex_chars: int = 80_000,
 	):
-		self.client = genai.Client(api_key=gemini_config.gemini_api_key.get_secret_value())
+		config = get_gemini_config()
+		self.use_vertex = config.blog_gemini_backend == 'vertex'
+		if self.use_vertex:
+			if not config.google_cloud_project:
+				raise ValueError('GOOGLE_CLOUD_PROJECT is required for Vertex AI blog generation')
+			self.client = genai.Client(
+				vertexai=True,
+				project=config.google_cloud_project,
+				location=config.google_cloud_location,
+				http_options=types.HttpOptions(api_version='v1'),
+			)
+		else:
+			self.client = genai.Client(api_key=config.gemini_api_key.get_secret_value())
 		self.logger = getLogger(__name__)
-		self.model: Final[str] = model
+		self.model: Final[str] = model or config.blog_gemini_model
 		self.max_latex_chars: Final[int] = max_latex_chars
 
 	@property
@@ -223,32 +234,16 @@ arXiv 論文情報をもとに Markdown 形式でブログ記事を執筆して�
 			'添付の PDF 論文を読み、メタデータ（title, authors, summary）と日本語ブログ記事（content）を返してください。'
 		)
 
-		self.logger.info('Uploading PDF to Gemini Files API: %s', pdf_path.name)
-		uploaded_file = self.client.files.upload(
-			file=pdf_path,
-			config=types.UploadFileConfig(mime_type='application/pdf'),
-		)
-		if uploaded_file.uri is None or uploaded_file.name is None:
-			raise RuntimeError(
-				f'Gemini Files API returned incomplete file metadata for {pdf_path.name}'
-			)
-
-		try:
+		with self._pdf_part(pdf_path) as pdf_part:
 			response = await self._generate_with_retry(
 				model=self.model,
-				config={
-					'system_instruction': self.pdf_system_prompt,
-					'response_mime_type': 'application/json',
-					'response_json_schema': PdfBlogResponse.model_json_schema(),
-				},
-				contents=[  # type: ignore[arg-type]
-					types.Part.from_uri(file_uri=uploaded_file.uri, mime_type='application/pdf'),
-					user_prompt,
-				],
+				config=types.GenerateContentConfig(
+					system_instruction=self.pdf_system_prompt,
+					response_mime_type='application/json',
+					response_json_schema=PdfBlogResponse.model_json_schema(),
+				),
+				contents=[pdf_part, user_prompt],
 			)
-		finally:
-			self.client.files.delete(name=uploaded_file.name)
-			self.logger.info('Deleted uploaded PDF from Gemini Files API')
 
 		parsed = PdfBlogResponse.model_validate_json(response.text or '{}')
 		metadata = PdfPaperMetadata(
@@ -259,6 +254,31 @@ arXiv 論文情報をもとに Markdown 形式でブログ記事を執筆して�
 		content = self._normalize_literal_newlines(parsed.content)
 		content = self._ensure_math_blank_lines(content)
 		return metadata, self._replace_placeholders(content, placeholder_map)
+
+	@contextmanager
+	def _pdf_part(self, pdf_path: Path) -> Iterator[types.Part]:
+		if self.use_vertex:
+			# The Gemini Developer Files API is unavailable on Vertex AI.
+			yield types.Part.from_bytes(data=pdf_path.read_bytes(), mime_type='application/pdf')
+			return
+
+		self.logger.info('Uploading PDF to Gemini Files API: %s', pdf_path.name)
+		uploaded_file = self.client.files.upload(
+			file=pdf_path,
+			config=types.UploadFileConfig(mime_type='application/pdf'),
+		)
+		if uploaded_file.name is None:
+			raise RuntimeError(
+				f'Gemini Files API returned a PDF without a file name for {pdf_path.name}'
+			)
+		try:
+			if uploaded_file.uri is None:
+				raise RuntimeError(
+					f'Gemini Files API returned a PDF without a URI for {pdf_path.name}'
+				)
+			yield types.Part.from_uri(file_uri=uploaded_file.uri, mime_type='application/pdf')
+		finally:
+			self.client.files.delete(name=uploaded_file.name)
 
 	# ------------------------------------------------------------------
 	# Retry helper

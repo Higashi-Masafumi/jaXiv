@@ -22,3 +22,6 @@ coverage.xml
 output/
 downloads/
 .DS_Store
+.env
+.env.*
+.venv/
