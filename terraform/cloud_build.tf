@@ -20,6 +20,7 @@ resource "google_cloudbuild_trigger" "main_branch" {
     _REGION               = var.region
     _REPOSITORY           = google_artifact_registry_repository.main.repository_id
     _BACKEND_SERVICE_NAME = google_cloud_run_v2_service.backend.name
+    _DEPLOY               = "true"
   }
 
   depends_on = [google_project_service.required_apis]
