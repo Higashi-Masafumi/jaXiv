@@ -95,7 +95,8 @@ resource "google_cloud_run_v2_service" "backend" {
 
   # Cloud Build updates the image. Terraform owns runtime configuration and IAM.
   lifecycle {
-    ignore_changes = [template[0].containers[0].image]
+    # Scaling is configured per revision above. Ignore the service-level defaults.
+    ignore_changes = [template[0].containers[0].image, scaling]
   }
 
   depends_on = [
