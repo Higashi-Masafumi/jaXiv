@@ -16,8 +16,8 @@ def test_generate_pdf_blog_uses_backend_specific_attachment(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
 ) -> None:
 	monkeypatch.setenv('BLOG_GEMINI_BACKEND', backend)
-	monkeypatch.setenv('BLOG_VERTEX_PROJECT', 'test-project')
-	monkeypatch.setenv('BLOG_VERTEX_LOCATION', 'global')
+	monkeypatch.setenv('GOOGLE_CLOUD_PROJECT', 'test-project')
+	monkeypatch.setenv('GOOGLE_CLOUD_LOCATION', 'global')
 	monkeypatch.setenv('BLOG_GEMINI_MODEL', 'test-model')
 	monkeypatch.setenv('GEMINI_API_KEY', 'developer-test-key')
 	pdf = tmp_path / 'source.pdf'

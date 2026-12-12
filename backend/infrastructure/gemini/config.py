@@ -12,8 +12,8 @@ class GeminiConfig(BaseSettings):
 
 	blog_gemini_backend: Literal['developer', 'vertex'] = 'developer'
 	blog_gemini_model: str = 'gemini-3-flash-preview'
-	blog_vertex_project: str = ''
-	blog_vertex_location: str = 'global'
+	google_cloud_project: str = ''
+	google_cloud_location: str = 'global'
 
 
 @lru_cache

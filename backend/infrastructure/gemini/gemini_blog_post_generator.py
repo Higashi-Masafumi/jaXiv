@@ -47,12 +47,12 @@ class GeminiBlogPostGenerator(IBlogPostGenerator, IPdfBlogPostGenerator):
 		config = get_gemini_config()
 		self.use_vertex = config.blog_gemini_backend == 'vertex'
 		if self.use_vertex:
-			if not config.blog_vertex_project:
-				raise ValueError('BLOG_VERTEX_PROJECT is required for Vertex AI blog generation')
+			if not config.google_cloud_project:
+				raise ValueError('GOOGLE_CLOUD_PROJECT is required for Vertex AI blog generation')
 			self.client = genai.Client(
 				vertexai=True,
-				project=config.blog_vertex_project,
-				location=config.blog_vertex_location,
+				project=config.google_cloud_project,
+				location=config.google_cloud_location,
 				http_options=types.HttpOptions(api_version='v1'),
 			)
 		else:

@@ -30,8 +30,8 @@ Qdrant / PDF 解析サービスはリポジトリルートの `docker compose up
 | 環境変数 | 設定 |
 | --- | --- |
 | `BLOG_GEMINI_BACKEND` | `vertex` |
-| `BLOG_VERTEX_PROJECT` | Vertex AI API と請求が有効な Google Cloud プロジェクト ID |
-| `BLOG_VERTEX_LOCATION` | モデルを利用できるロケーション。既定は `global` |
+| `GOOGLE_CLOUD_PROJECT` | Vertex AI API と請求が有効な Google Cloud プロジェクト ID |
+| `GOOGLE_CLOUD_LOCATION` | モデルを利用できるロケーション。既定は `global` |
 | `BLOG_GEMINI_MODEL` | 利用するモデル ID。既定は `gemini-3-flash-preview` |
 
 Vertex AI では Application Default Credentials（ADC）を使用します。実行環境に Vertex AI の推論権限を持つ認証情報を設定してください。Render で認証ファイルを使う場合は Secret File として登録し、`GOOGLE_APPLICATION_CREDENTIALS` にファイルのパスを設定します。
