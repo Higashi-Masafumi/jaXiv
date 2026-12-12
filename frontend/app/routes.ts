@@ -13,6 +13,8 @@ export default [
     route('blog/pdf/:paperId', 'routes/blog.pdf.$paperId.tsx'),
     route('blog/:paperId', 'routes/blog.$paperId.tsx'),
     route('figures', 'routes/figures.tsx'),
+    route('my-pdf', 'routes/my-pdf.tsx'),
+    route('my-pdf/:pdfId', 'routes/my-pdf.$pdfId.tsx'),
     route('my-blogs', 'routes/my-blogs.tsx'),
     route('settings/topics', 'routes/settings.topics.tsx'),
     route('pricing', 'routes/pricing.tsx'),

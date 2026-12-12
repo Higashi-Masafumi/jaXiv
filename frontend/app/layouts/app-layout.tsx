@@ -2,10 +2,10 @@ import { NavLink, Outlet, useLocation } from 'react-router'
 import {
   ArchiveIcon,
   BellIcon,
-  BookmarkIcon,
   ChevronRightIcon,
   CrownIcon,
   FileTextIcon,
+  FolderIcon,
   ImagesIcon,
   LogInIcon,
   LogOutIcon,
@@ -63,6 +63,7 @@ function isNavActive(pathname: string, url: string) {
 function AppSidebar() {
   const { user, isAnonymous, isPaid, signInWithGoogle, signOut } = useAuth()
   const { pathname } = useLocation()
+  const { setOpenMobile } = useSidebar()
   const isLegalActive = LEGAL_ITEMS.some(item => item.url === pathname)
 
   return (
@@ -107,13 +108,13 @@ function AppSidebar() {
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     asChild
-                    isActive={isNavActive(pathname, '/my-blogs')}
-                    tooltip="マイブログ"
+                    isActive={isNavActive(pathname, '/my-pdf')}
+                    tooltip="マイ論文"
                     className={NAV_ACTIVE_CLASS}
                   >
-                    <NavLink to="/my-blogs" end>
-                      <BookmarkIcon />
-                      <span>マイブログ</span>
+                    <NavLink to="/my-pdf" onClick={() => setOpenMobile(false)}>
+                      <FolderIcon />
+                      <span>マイ論文</span>
                     </NavLink>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

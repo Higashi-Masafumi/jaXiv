@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title='Translate Arxiv Paper', version='0.1.0', lifespan=lifespan)
 app.include_router(router)
+app.add_middleware(ExceptionHandler)
 
 app.add_middleware(
 	CORSMiddleware,
@@ -35,8 +36,6 @@ app.add_middleware(
 	allow_methods=['*'],
 	allow_headers=['*'],
 )
-
-app.add_middleware(ExceptionHandler)
 
 sentry_sdk.init(
 	dsn='https://382d77a1d801f0362e4c2fb9644c6bdc@o4509661921083392.ingest.us.sentry.io/4509661921935360',

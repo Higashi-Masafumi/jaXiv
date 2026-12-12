@@ -4,7 +4,7 @@ from domain.value_objects.user_id import UserId
 
 
 class ListMyBlogPostsUseCase:
-	"""Use case for retrieving a user's own PDF blog posts (paginated)."""
+	"""Use case for retrieving a user's PDF blog posts without a registered original."""
 
 	def __init__(self, blog_post_repository: IBlogPostRepository):
 		self._blog_post_repository = blog_post_repository

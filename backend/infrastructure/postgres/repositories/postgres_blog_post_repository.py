@@ -13,7 +13,7 @@ from domain.repositories.i_blog_post_repository import AccessiblePaper
 from domain.value_objects.blog_source_type import BlogSourceType
 from domain.value_objects.user_id import UserId
 
-from ..models import BlogPostContentModel
+from ..models import BlogPostContentModel, DocumentModel
 
 
 class PostgresBlogPostRepository(IBlogPostRepository):
@@ -87,15 +87,24 @@ class PostgresBlogPostRepository(IBlogPostRepository):
 		result = await self._session.execute(statement)
 		return result.scalar_one()
 
+	def _unlinked_pdf_blog_condition(self, user_id: UserId) -> ColumnElement[bool]:
+		registered_original = select(col(DocumentModel.id)).where(
+			col(DocumentModel.public_id) == col(BlogPostContentModel.paper_id),
+			col(DocumentModel.owner_id) == user_id.root,
+			col(DocumentModel.source_type) == 'upload',
+		)
+		return (
+			(col(BlogPostContentModel.user_id) == user_id.root)
+			& (col(BlogPostContentModel.source_type) == 'pdf')
+			& ~registered_original.exists()
+		)
+
 	async def find_all_by_user(self, user_id: UserId, page: int, page_size: int) -> list[BlogPost]:
-		"""Return a user's PDF blog posts."""
+		"""Return a user's PDF blog posts without a registered original."""
 		offset = (page - 1) * page_size
 		statement = (
 			select(BlogPostContentModel)
-			.where(
-				col(BlogPostContentModel.user_id) == user_id.root,
-				col(BlogPostContentModel.source_type) == 'pdf',
-			)
+			.where(self._unlinked_pdf_blog_condition(user_id))
 			.order_by(col(BlogPostContentModel.created_at).desc())
 			.offset(offset)
 			.limit(page_size)
@@ -105,14 +114,11 @@ class PostgresBlogPostRepository(IBlogPostRepository):
 		return [self._to_entity(row) for row in rows]
 
 	async def count_all_by_user(self, user_id: UserId) -> int:
-		"""Return the total number of PDF blog posts for a given user."""
+		"""Count PDF blog posts without a registered original."""
 		statement = (
 			select(func.count())
 			.select_from(BlogPostContentModel)
-			.where(
-				col(BlogPostContentModel.user_id) == user_id.root,
-				col(BlogPostContentModel.source_type) == 'pdf',
-			)
+			.where(self._unlinked_pdf_blog_condition(user_id))
 		)
 		result = await self._session.execute(statement)
 		return result.scalar_one()
