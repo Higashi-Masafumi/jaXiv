@@ -1,6 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import SecretStr, Field
 from functools import lru_cache
+from typing import Literal
 
 
 class GeminiConfig(BaseSettings):
@@ -8,6 +9,11 @@ class GeminiConfig(BaseSettings):
 	gemini_api_key: SecretStr = Field(
 		default=SecretStr(''), description='The API key for the Gemini API'
 	)
+
+	blog_gemini_backend: Literal['developer', 'vertex'] = 'developer'
+	blog_gemini_model: str = 'gemini-3-flash-preview'
+	blog_vertex_project: str = ''
+	blog_vertex_location: str = 'global'
 
 
 @lru_cache

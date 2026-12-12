@@ -23,6 +23,21 @@ uv sync
 
 Qdrant / PDF 解析サービスはリポジトリルートの `docker compose up`、Postgres とオブジェクトストレージは Supabase CLI で起動します（詳細は[ルート README](../README.md) 参照）。
 
+## ブログ生成の接続先
+
+既定では、従来どおり `GEMINI_API_KEY` で Gemini Developer API に接続します。Vertex AI を使う場合は、ブログを生成する API またはワーカーに次を設定します。
+
+| 環境変数 | 設定 |
+| --- | --- |
+| `BLOG_GEMINI_BACKEND` | `vertex` |
+| `BLOG_VERTEX_PROJECT` | Vertex AI API と請求が有効な Google Cloud プロジェクト ID |
+| `BLOG_VERTEX_LOCATION` | モデルを利用できるロケーション。既定は `global` |
+| `BLOG_GEMINI_MODEL` | 利用するモデル ID。既定は `gemini-3-flash-preview` |
+
+Vertex AI では Application Default Credentials（ADC）を使用します。実行環境に Vertex AI の推論権限を持つ認証情報を設定してください。Render で認証ファイルを使う場合は Secret File として登録し、`GOOGLE_APPLICATION_CREDENTIALS` にファイルのパスを設定します。
+
+ブログ生成の切り替えは、PDF と arXiv のブログに適用されます。チャット、図検索、生成ワーカーのレイアウト維持翻訳は引き続き既存の API キーを使用します。
+
 ## オブジェクトストレージ（翻訳 PDF・図表）
 
 翻訳済み PDF とブログ図表は S3 互換のオブジェクトストレージへ保存し、公開 URL で配信します。実装は `infrastructure/s3/` にあり、`IFileStorageRepository` / `IFigureStorageRepository` を満たします。エンドポイントと認証情報を差し替えるだけで **Cloudflare R2 / AWS S3 / Backblaze B2 / MinIO** など任意の S3 互換プロバイダを利用できます。
