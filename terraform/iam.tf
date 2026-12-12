@@ -81,12 +81,20 @@ resource "google_project_iam_member" "cloud_run_vertex_ai" {
   member  = "serviceAccount:${google_service_account.cloud_run.email}"
 }
 
-# Grant Cloud Run invoker role to all users (public access)
-data "google_iam_policy" "noauth" {
-  binding {
-    role = "roles/run.invoker"
-    members = [
-      "allUsers",
-    ]
-  }
-} 
+# Production runtime is separate from the preview service account.
+resource "google_service_account" "backend" {
+  account_id   = "${var.app_name}-backend"
+  display_name = "${var.app_name} Production Backend"
+}
+
+resource "google_project_iam_member" "backend_vertex_ai" {
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.backend.email}"
+}
+
+resource "google_service_account_iam_member" "cloud_build_act_as_backend" {
+  service_account_id = google_service_account.backend.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.cloud_build.email}"
+}
