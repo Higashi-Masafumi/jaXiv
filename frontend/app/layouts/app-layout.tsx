@@ -6,6 +6,7 @@ import {
   ChevronRightIcon,
   CrownIcon,
   FileTextIcon,
+  FolderIcon,
   ImagesIcon,
   LogInIcon,
   LogOutIcon,
@@ -63,6 +64,7 @@ function isNavActive(pathname: string, url: string) {
 function AppSidebar() {
   const { user, isAnonymous, isPaid, signInWithGoogle, signOut } = useAuth()
   const { pathname } = useLocation()
+  const { setOpenMobile } = useSidebar()
   const isLegalActive = LEGAL_ITEMS.some(item => item.url === pathname)
 
   return (
@@ -102,6 +104,22 @@ function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
+
+              {!isAnonymous && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={isNavActive(pathname, '/my-pdf')}
+                    tooltip="マイPDF"
+                    className={NAV_ACTIVE_CLASS}
+                  >
+                    <NavLink to="/my-pdf" onClick={() => setOpenMobile(false)}>
+                      <FolderIcon />
+                      <span>マイPDF</span>
+                    </NavLink>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
 
               {!isAnonymous && (
                 <SidebarMenuItem>
