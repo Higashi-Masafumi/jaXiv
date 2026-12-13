@@ -639,7 +639,8 @@ def test_pdf_blog_retry_publishes_one_private_article_and_one_index_revision(
 	assert httpx.get(image_url.split('?')[0]).status_code in {400, 401, 403, 404}
 	text = pdf_api.post(f'/api/v1/blog/{pdf_id}/rag/text', json={'query': 'text'}).json()
 	assert [chunk['text'] for chunk in text['chunks']] == ['private indexed text']
-	assert [item['paper_id'] for item in pdf_api.get('/api/v1/blog/my').json()['items']] == [pdf_id]
+	assert pdf_api.get('/api/v1/blog/my').json()['items'] == []
+	assert [item['pdf_id'] for item in pdf_api.get('/api/v1/pdfs').json()['items']] == [pdf_id]
 	assert asyncio.run(figure_index.query_global(vector)) == []
 
 	class ChatModel:

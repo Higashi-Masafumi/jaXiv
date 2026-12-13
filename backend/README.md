@@ -36,7 +36,19 @@ Qdrant / PDF 解析サービスはリポジトリルートの `docker compose up
 
 Vertex AI では Application Default Credentials（ADC）を使用します。実行環境に Vertex AI の推論権限を持つ認証情報を設定してください。Render で認証ファイルを使う場合は Secret File として登録し、`GOOGLE_APPLICATION_CREDENTIALS` にファイルのパスを設定します。
 
-ブログ生成の切り替えは、PDF と arXiv のブログに適用されます。チャット、図検索、生成ワーカーのレイアウト維持翻訳は引き続き既存の API キーを使用します。
+ブログ生成の切り替えは、PDF と arXiv のブログに適用されます。独立した図検索と、生成ワーカーのレイアウト維持翻訳は引き続き既存の API キーを使用します。
+
+## 論文チャットの接続先
+
+Cloud Run の論文チャットはサービスアカウントの ADC で Vertex AI に接続します。プロジェクトとロケーションはブログと共通の Google Cloud 設定を使います。
+
+| 環境変数 | 設定 |
+| --- | --- |
+| `CHAT_GEMINI_BACKEND` | `vertex` または `developer`。未設定時は `GOOGLE_CLOUD_PROJECT` があれば Vertex AI、なければ Developer API |
+| `CHAT_GEMINI_MODEL` | 既定は `gemini-3.8-flash` |
+| `CHAT_GEMINI_THINKING_LEVEL` | Gemini 3 系の思考レベル。`LOW`（既定）、`MEDIUM`、`HIGH` |
+
+ローカルで Vertex AI を使うには ADC と `GOOGLE_CLOUD_PROJECT` を設定します。Developer API を使う場合は `CHAT_GEMINI_BACKEND=developer` と `GEMINI_API_KEY` を設定します。
 
 ## オブジェクトストレージ（翻訳 PDF・図表）
 
