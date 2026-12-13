@@ -43,4 +43,6 @@ class IChatLLMGateway(ABC):
 		messages: list[ChatMessage],
 		tools: list[ToolDefinition],
 		system_prompt: str,
+		*,
+		allow_function_calls: bool = True,
 	) -> AsyncIterator[LLMStreamEvent]: ...

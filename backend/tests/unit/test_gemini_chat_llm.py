@@ -97,6 +97,8 @@ def test_vertex_chat_replays_original_tool_parts(monkeypatch: pytest.MonkeyPatch
 	assert requests[0][2].thinking_config == types.ThinkingConfig(
 		thinking_level=types.ThinkingLevel.LOW
 	)
+	assert requests[0][2].tool_config is None
+	assert requests[1][2].tool_config is None
 	assert [part.text for content in requests[0][1] for part in content.parts or []] == [
 		'Previous question',
 		'Previous answer',
@@ -111,6 +113,70 @@ def test_vertex_chat_replays_original_tool_parts(monkeypatch: pytest.MonkeyPatch
 	assert client.call_count == 2
 	assert all(call.kwargs['vertexai'] is True for call in client.call_args_list)
 	assert all('api_key' not in call.kwargs for call in client.call_args_list)
+
+
+def test_final_answer_keeps_tool_declarations_and_disables_calls(
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	requests: list[types.GenerateContentConfig] = []
+
+	async def generate(
+		model: str, contents: list[types.Content], config: types.GenerateContentConfig
+	) -> AsyncIterator[types.GenerateContentResponse]:
+		del model, contents
+		requests.append(config)
+
+		async def chunks() -> AsyncIterator[types.GenerateContentResponse]:
+			yield types.GenerateContentResponse(
+				candidates=[
+					types.Candidate(
+						content=types.Content(
+							role='model', parts=[types.Part(text='Source-backed answer')]
+						)
+					)
+				]
+			)
+
+		return chunks()
+
+	@asynccontextmanager
+	async def async_client():
+		yield SimpleNamespace(models=SimpleNamespace(generate_content_stream=generate))
+
+	client = MagicMock()
+	client.return_value.__enter__.side_effect = lambda: SimpleNamespace(aio=async_client())
+	monkeypatch.setattr('infrastructure.gemini.gemini_chat_llm.genai.Client', client)
+	monkeypatch.setattr(
+		'infrastructure.gemini.gemini_chat_llm.get_gemini_config',
+		lambda: GeminiConfig(chat_gemini_backend='vertex', google_cloud_project='test-project'),
+	)
+
+	async def run() -> None:
+		events = [
+			event
+			async for event in GeminiChatLLM().stream(
+				[ChatMessage(role='user', content=[TextBlock(text='Question')])],
+				RAG_TOOLS,
+				'system',
+				allow_function_calls=False,
+			)
+		]
+		assert events == [LLMTextDelta(text='Source-backed answer')]
+
+	asyncio.run(run())
+	config = requests[0]
+	assert config.tool_config == types.ToolConfig(
+		function_calling_config=types.FunctionCallingConfig(
+			mode=types.FunctionCallingConfigMode.NONE
+		)
+	)
+	declarations = [
+		declaration.name
+		for tool in config.tools or []
+		if isinstance(tool, types.Tool)
+		for declaration in tool.function_declarations or []
+	]
+	assert declarations == ['textSearch', 'imageSearch']
 
 
 @pytest.mark.anyio

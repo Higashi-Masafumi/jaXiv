@@ -231,8 +231,8 @@ class ChatWithPaperUseCase:
 					if unknown_tool:
 						break
 
-				# tool ループ内で最終 assistant テキストが得られなかった場合は
-				# tools なしで最後にもう一度生成してまとめのテキストを返す
+				# ツールを外して生成すると Gemini 3 が本文を返さない。
+				# 同じ宣言のまま、この呼び出しでは関数呼び出しを禁止して回答をまとめる。
 				if not final_text:
 					assistant_id = str(uuid.uuid4())
 					yield MessageStartEvent(message_id=assistant_id, role='assistant')
@@ -249,7 +249,9 @@ class ChatWithPaperUseCase:
 						else 0
 					)
 					context = thread.messages[cut_at:]
-					async for event in self._llm.stream(context, [], SYSTEM_PROMPT):
+					async for event in self._llm.stream(
+						context, RAG_TOOLS, SYSTEM_PROMPT, allow_function_calls=False
+					):
 						if isinstance(event, LLMTextDelta):
 							closing_text += event.text
 							yield BlockDeltaEvent(
