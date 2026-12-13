@@ -170,11 +170,13 @@ def test_final_answer_keeps_tool_declarations_and_disables_calls(
 			mode=types.FunctionCallingConfigMode.NONE
 		)
 	)
-	assert [
+	declarations = [
 		declaration.name
 		for tool in config.tools or []
+		if isinstance(tool, types.Tool)
 		for declaration in tool.function_declarations or []
-	] == ['textSearch', 'imageSearch']
+	]
+	assert declarations == ['textSearch', 'imageSearch']
 
 
 @pytest.mark.anyio
