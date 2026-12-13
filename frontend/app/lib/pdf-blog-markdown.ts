@@ -117,19 +117,15 @@ function separateFigure(doc: Document, paragraph: HTMLParagraphElement) {
 function renderMath(doc: Document, element: Element) {
   const source = element.textContent ?? ''
   try {
-    // The H3 article escaped commands repeatedly inside a single formula.
-    // A doubled slash in a matrix can be a valid row separator.
-    if (
-      !/\\begin\{/.test(source) &&
-      (source.match(/\\\\[a-zA-Z]+/g)?.length ?? 0) > 1
-    )
-      throw new Error('Escaped commands')
+    // The H3 article doubled the backslash of \text at the start of an index.
+    if (/[_^]\{\s*\\\\text\{/.test(source)) throw new Error('Escaped commands')
     if (/[_^]\s*\{\s*\}/.test(source)) throw new Error('Missing script')
     const formula = doc.createElement('span')
     formula.innerHTML = katex.renderToString(source, {
       displayMode: element.hasAttribute('display-mode'),
       throwOnError: true,
       trust: false,
+      macros: { '\\RR': '\\mathbb{R}' },
     })
     element.replaceWith(formula)
   } catch {

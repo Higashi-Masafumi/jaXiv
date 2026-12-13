@@ -40,3 +40,13 @@ test('renders PDF blog headings, figures and formulas without corrupting normal 
     String.raw`### example\nnot a heading`,
   )
 })
+
+test('keeps Zenn macros and valid row separators in substack formulas', async () => {
+  const html = await renderPdfBlogMarkdown(
+    String.raw`$\RR$ と $\sum_{\substack{i>0\\j>0\\k>0}} a_{ijk}$`,
+  )
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+
+  expect(doc.querySelectorAll('.katex')).toHaveLength(2)
+  expect(doc.body.textContent).not.toContain('原文の数式を参照してください')
+})
