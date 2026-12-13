@@ -29,6 +29,7 @@ class GeminiChatLLM(IChatLLMGateway):
 		# FastAPI creates a gateway for each chat request. Keep SDK parts scoped to
 		# that request so signatures never enter serialized chat messages.
 		self._tool_turns: dict[str, list[types.Part]] = {}
+		self._provider_call_ids: dict[str, str] = {}
 
 	def _create_client(self) -> genai.Client:
 		if self._vertex:
@@ -66,7 +67,13 @@ class GeminiChatLLM(IChatLLMGateway):
 					parts.append(types.Part.from_text(text=block.text))
 				elif isinstance(block, ToolResultBlock) and block.tool_use_id in live_tool_ids:
 					parts.append(
-						types.Part.from_function_response(name=block.name, response=block.content)
+						types.Part(
+							function_response=types.FunctionResponse(
+								name=block.name,
+								id=self._provider_call_ids.get(block.tool_use_id),
+								response=block.content,
+							)
+						)
 					)
 			if parts:
 				role = 'model' if msg.role == 'assistant' else 'user'
@@ -141,11 +148,23 @@ class GeminiChatLLM(IChatLLMGateway):
 						if candidate is None or candidate.content is None:
 							continue
 						for part in candidate.content.parts or []:
+							# ストリームの終了チャンクは中身のないパートになる。履歴には戻さない。
+							if (
+								part.function_call is None
+								and not part.text
+								and not part.thought
+								and part.thought_signature is None
+							):
+								continue
 							response_parts.append(part)
 							if part.function_call is not None:
+								call_id = part.function_call.id
+								tool_id = call_id or str(uuid.uuid4())
+								if call_id:
+									self._provider_call_ids[tool_id] = call_id
 								pending_tool_uses.append(
 									LLMToolUse(
-										id=str(uuid.uuid4()),
+										id=tool_id,
 										name=part.function_call.name or '',
 										input=dict(part.function_call.args or {}),
 									)

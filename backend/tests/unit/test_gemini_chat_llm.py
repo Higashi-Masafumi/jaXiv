@@ -18,10 +18,16 @@ def test_vertex_chat_replays_original_tool_parts(monkeypatch: pytest.MonkeyPatch
 	signature = b'opaque-test-signature'
 	calls = [
 		types.Part(
-			function_call=types.FunctionCall(name='textSearch', args={'query': 'method'}),
+			function_call=types.FunctionCall(
+				id='call-text', name='textSearch', args={'query': 'method'}
+			),
 			thought_signature=signature,
 		),
-		types.Part(function_call=types.FunctionCall(name='imageSearch', args={'query': 'figure'})),
+		types.Part(
+			function_call=types.FunctionCall(
+				id='call-image', name='imageSearch', args={'query': 'figure'}
+			)
+		),
 	]
 	requests: list[tuple[str, list[types.Content], types.GenerateContentConfig]] = []
 
@@ -32,7 +38,7 @@ def test_vertex_chat_replays_original_tool_parts(monkeypatch: pytest.MonkeyPatch
 
 		async def chunks() -> AsyncIterator[types.GenerateContentResponse]:
 			parts = (
-				[types.Part(text='private reasoning', thought=True), *calls]
+				[types.Part(text='private reasoning', thought=True), *calls, types.Part()]
 				if len(requests) == 1
 				else [types.Part(text='Source-backed answer')]
 			)
@@ -71,7 +77,7 @@ def test_vertex_chat_replays_original_tool_parts(monkeypatch: pytest.MonkeyPatch
 		events = [event async for event in llm.stream(history, RAG_TOOLS, 'system')]
 		tools = [event for event in events if isinstance(event, LLMToolUse)]
 		assert events == tools
-		assert len(tools) == 2
+		assert [tool.id for tool in tools] == ['call-text', 'call-image']
 		assert signature.decode() not in ''.join(tool.model_dump_json() for tool in tools)
 		history.append(
 			ChatMessage(
@@ -106,10 +112,10 @@ def test_vertex_chat_replays_original_tool_parts(monkeypatch: pytest.MonkeyPatch
 	]
 	assert (requests[1][1][-2].parts or [])[1:] == calls
 	assert [
-		part.function_response.name
+		(part.function_response.name, part.function_response.id)
 		for part in requests[1][1][-1].parts or []
 		if part.function_response
-	] == ['textSearch', 'imageSearch']
+	] == [('textSearch', 'call-text'), ('imageSearch', 'call-image')]
 	assert client.call_count == 2
 	assert all(call.kwargs['vertexai'] is True for call in client.call_args_list)
 	assert all('api_key' not in call.kwargs for call in client.call_args_list)
