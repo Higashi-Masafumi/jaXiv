@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import AsyncIterator
 from logging import getLogger
+from time import perf_counter
 
 from google import genai
 from google.genai import types
@@ -17,52 +18,59 @@ from infrastructure.gemini.config import get_gemini_config
 
 
 class GeminiChatLLM(IChatLLMGateway):
-	def __init__(self, model: str = 'gemini-2.5-flash') -> None:
-		self._client = genai.Client(api_key=get_gemini_config().gemini_api_key.get_secret_value())
-		self._model = model
+	def __init__(self) -> None:
+		config = get_gemini_config()
+		self._config = config
+		self._vertex = config.chat_gemini_backend == 'vertex' or (
+			config.chat_gemini_backend is None and bool(config.google_cloud_project)
+		)
+		self._model = config.chat_gemini_model
 		self._logger = getLogger(__name__)
+		# FastAPI creates a gateway for each chat request. Keep SDK parts scoped to
+		# that request so signatures never enter serialized chat messages.
+		self._tool_turns: dict[str, list[types.Part]] = {}
+
+	def _create_client(self) -> genai.Client:
+		if self._vertex:
+			if not self._config.google_cloud_project:
+				raise ValueError('GOOGLE_CLOUD_PROJECT is required for Vertex AI chat')
+			return genai.Client(
+				vertexai=True,
+				project=self._config.google_cloud_project,
+				location=self._config.google_cloud_location,
+				http_options=types.HttpOptions(api_version='v1'),
+			)
+		return genai.Client(vertexai=False, api_key=self._config.gemini_api_key.get_secret_value())
 
 	def _to_contents(self, messages: list[ChatMessage]) -> list[types.Content]:
-		"""ContentBlock ベースのメッセージを Gemini の Content/Part に変換する。
-
-		- assistant の text/tool_use ブロックは role='model' の単一 Content にまとめる
-		- user の text ブロックは role='user' の単一 Content にまとめる
-		- user の tool_result ブロックは Gemini では function_response Part として
-		  role='user' Content に詰め込む（複数 tool_result を 1 Content に集約可）
-		"""
 		contents: list[types.Content] = []
+		live_tool_ids: set[str] = set()
 		for msg in messages:
-			parts: list[types.Part] = []
 			if msg.role == 'assistant':
-				for block in msg.content:
-					if isinstance(block, TextBlock):
-						if block.text:
-							parts.append(types.Part.from_text(text=block.text))
-					elif isinstance(block, ToolUseBlock):
-						parts.append(
-							types.Part(
-								function_call=types.FunctionCall(
-									name=block.name,
-									args=block.input,
-								)
-							)
-						)
-				if parts:
-					contents.append(types.Content(role='model', parts=parts))
-			else:  # user
-				for block in msg.content:
-					if isinstance(block, TextBlock):
-						if block.text:
-							parts.append(types.Part.from_text(text=block.text))
-					elif isinstance(block, ToolResultBlock):
-						parts.append(
-							types.Part.from_function_response(
-								name=block.name,
-								response=block.content,
-							)
-						)
-				if parts:
-					contents.append(types.Content(role='user', parts=parts))
+				first_tool = next(
+					(block for block in msg.content if isinstance(block, ToolUseBlock)), None
+				)
+				original_parts = self._tool_turns.get(first_tool.id) if first_tool else None
+				if original_parts is not None:
+					live_tool_ids.update(
+						block.id for block in msg.content if isinstance(block, ToolUseBlock)
+					)
+					contents.append(types.Content(role='model', parts=original_parts))
+					continue
+
+			# Older turns have no SDK parts. Preserve their visible conversation
+			# without replaying unsigned calls or orphaned tool responses.
+			parts = []
+			for block in msg.content:
+				if isinstance(block, TextBlock) and block.text:
+					parts.append(types.Part.from_text(text=block.text))
+				elif isinstance(block, ToolResultBlock) and block.tool_use_id in live_tool_ids:
+					parts.append(
+						types.Part.from_function_response(name=block.name, response=block.content)
+					)
+			if parts:
+				role = 'model' if msg.role == 'assistant' else 'user'
+				contents.append(types.Content(role=role, parts=parts))
 		return contents
 
 	async def stream(
@@ -88,33 +96,75 @@ class GeminiChatLLM(IChatLLMGateway):
 				)
 			]
 
-		config = types.GenerateContentConfig(
-			system_instruction=system_prompt,
-			tools=gemini_tools,  # type: ignore[arg-type]
-		)
-
+		started_at = perf_counter()
+		usage = None
+		first_text_ms = None
 		pending_tool_uses: list[LLMToolUse] = []
-		async for chunk in await self._client.aio.models.generate_content_stream(
-			model=self._model,
-			contents=contents,  # type: ignore[arg-type]
-			config=config,
-		):
-			parts_in_chunk = (
-				chunk.candidates[0].content.parts
-				if chunk.candidates and chunk.candidates[0].content
+		response_parts: list[types.Part] = []
+		try:
+			thinking_config = (
+				types.ThinkingConfig(
+					thinking_level=types.ThinkingLevel(self._config.chat_gemini_thinking_level)
+				)
+				if self._model.startswith('gemini-3')
 				else None
-			) or []
-			for part in parts_in_chunk:
-				if part.function_call is not None:
-					pending_tool_uses.append(
-						LLMToolUse(
-							id=str(uuid.uuid4()),
-							name=part.function_call.name or '',
-							input=dict(part.function_call.args or {}),
-						)
-					)
-			if chunk.text:
-				yield LLMTextDelta(text=chunk.text)
+			)
+			config = types.GenerateContentConfig(
+				system_instruction=system_prompt,
+				tools=gemini_tools,  # type: ignore[arg-type]
+				thinking_config=thinking_config,
+			)
+			with self._create_client() as client:
+				async with client.aio as async_client:
+					async for chunk in await async_client.models.generate_content_stream(
+						model=self._model,
+						contents=contents,  # type: ignore[arg-type]
+						config=config,
+					):
+						if chunk.usage_metadata is not None:
+							usage = chunk.usage_metadata
+						candidate = chunk.candidates[0] if chunk.candidates else None
+						if candidate is None or candidate.content is None:
+							continue
+						for part in candidate.content.parts or []:
+							response_parts.append(part)
+							if part.function_call is not None:
+								pending_tool_uses.append(
+									LLMToolUse(
+										id=str(uuid.uuid4()),
+										name=part.function_call.name or '',
+										input=dict(part.function_call.args or {}),
+									)
+								)
+							elif part.text and not part.thought:
+								if first_text_ms is None:
+									first_text_ms = round((perf_counter() - started_at) * 1000)
+								yield LLMTextDelta(text=part.text)
+		except Exception as error:
+			self._logger.warning(
+				'Gemini chat failed model=%s vertex=%s error_type=%s',
+				self._model,
+				self._vertex,
+				type(error).__name__,
+			)
+			raise RuntimeError(
+				'応答を生成できませんでした。時間をおいて再試行してください。'
+			) from None
 
-		for tu in pending_tool_uses:
-			yield tu
+		if usage is not None:
+			self._logger.info(
+				'Gemini chat model=%s vertex=%s duration_ms=%s first_text_ms=%s '
+				'input_tokens=%s cached_input_tokens=%s output_tokens=%s thinking_tokens=%s',
+				self._model,
+				self._vertex,
+				round((perf_counter() - started_at) * 1000),
+				first_text_ms,
+				usage.prompt_token_count,
+				usage.cached_content_token_count,
+				usage.candidates_token_count,
+				usage.thoughts_token_count,
+			)
+		if pending_tool_uses:
+			self._tool_turns[pending_tool_uses[0].id] = response_parts
+		for tool in pending_tool_uses:
+			yield tool

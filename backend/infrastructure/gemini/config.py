@@ -12,6 +12,9 @@ class GeminiConfig(BaseSettings):
 
 	blog_gemini_backend: Literal['developer', 'vertex'] = 'developer'
 	blog_gemini_model: str = 'gemini-3-flash-preview'
+	chat_gemini_backend: Literal['developer', 'vertex'] | None = None
+	chat_gemini_model: str = 'gemini-3.8-flash'
+	chat_gemini_thinking_level: Literal['LOW', 'MEDIUM', 'HIGH'] = 'LOW'
 	google_cloud_project: str = ''
 	google_cloud_location: str = 'global'
 

@@ -1,6 +1,7 @@
 locals {
   backend_environment = {
     BLOG_GEMINI_BACKEND              = "vertex"
+    CHAT_GEMINI_BACKEND              = "vertex"
     GOOGLE_CLOUD_PROJECT             = var.project_id
     GOOGLE_CLOUD_LOCATION            = "global"
     JWKS_URL                         = "https://drahfegbijaczmxmhopc.supabase.co/auth/v1/.well-known/jwks.json"

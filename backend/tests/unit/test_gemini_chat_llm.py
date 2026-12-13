@@ -1,0 +1,132 @@
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from google.genai import types
+
+from application.usecase.chat_with_paper import RAG_TOOLS
+from domain.entities.chat import ChatMessage, TextBlock, ToolResultBlock, ToolUseBlock
+from domain.gateways import LLMTextDelta, LLMToolUse
+from infrastructure.gemini.config import GeminiConfig
+from infrastructure.gemini.gemini_chat_llm import GeminiChatLLM
+
+
+def test_vertex_chat_replays_original_tool_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+	signature = b'opaque-test-signature'
+	calls = [
+		types.Part(
+			function_call=types.FunctionCall(name='textSearch', args={'query': 'method'}),
+			thought_signature=signature,
+		),
+		types.Part(function_call=types.FunctionCall(name='imageSearch', args={'query': 'figure'})),
+	]
+	requests: list[tuple[str, list[types.Content], types.GenerateContentConfig]] = []
+
+	async def generate(
+		model: str, contents: list[types.Content], config: types.GenerateContentConfig
+	) -> AsyncIterator[types.GenerateContentResponse]:
+		requests.append((model, contents, config))
+
+		async def chunks() -> AsyncIterator[types.GenerateContentResponse]:
+			parts = (
+				[types.Part(text='private reasoning', thought=True), *calls]
+				if len(requests) == 1
+				else [types.Part(text='Source-backed answer')]
+			)
+			yield types.GenerateContentResponse(
+				candidates=[types.Candidate(content=types.Content(role='model', parts=parts))]
+			)
+
+		return chunks()
+
+	@asynccontextmanager
+	async def async_client():
+		yield SimpleNamespace(models=SimpleNamespace(generate_content_stream=generate))
+
+	client = MagicMock()
+	client.return_value.__enter__.side_effect = lambda: SimpleNamespace(aio=async_client())
+	monkeypatch.setattr('infrastructure.gemini.gemini_chat_llm.genai.Client', client)
+	monkeypatch.setattr(
+		'infrastructure.gemini.gemini_chat_llm.get_gemini_config',
+		lambda: GeminiConfig(chat_gemini_backend='vertex', google_cloud_project='test-project'),
+	)
+
+	async def run() -> None:
+		llm = GeminiChatLLM()
+		history = [
+			ChatMessage(role='user', content=[TextBlock(text='Previous question')]),
+			ChatMessage(
+				role='assistant', content=[ToolUseBlock(id='old', name='textSearch', input={})]
+			),
+			ChatMessage(
+				role='user',
+				content=[ToolResultBlock(tool_use_id='old', name='textSearch', content={})],
+			),
+			ChatMessage(role='assistant', content=[TextBlock(text='Previous answer')]),
+			ChatMessage(role='user', content=[TextBlock(text='Follow-up')]),
+		]
+		events = [event async for event in llm.stream(history, RAG_TOOLS, 'system')]
+		tools = [event for event in events if isinstance(event, LLMToolUse)]
+		assert events == tools
+		assert len(tools) == 2
+		assert signature.decode() not in ''.join(tool.model_dump_json() for tool in tools)
+		history.append(
+			ChatMessage(
+				role='assistant',
+				content=[ToolUseBlock(id=t.id, name=t.name, input=t.input) for t in tools],
+			)
+		)
+		history.append(
+			ChatMessage(
+				role='user',
+				content=[
+					ToolResultBlock(tool_use_id=t.id, name=t.name, content={'result': t.name})
+					for t in tools
+				],
+			)
+		)
+		assert [event async for event in llm.stream(history, RAG_TOOLS, 'system')] == [
+			LLMTextDelta(text='Source-backed answer')
+		]
+
+	asyncio.run(run())
+	assert [request[0] for request in requests] == ['gemini-3.8-flash'] * 2
+	assert requests[0][2].thinking_config == types.ThinkingConfig(
+		thinking_level=types.ThinkingLevel.LOW
+	)
+	assert [part.text for content in requests[0][1] for part in content.parts or []] == [
+		'Previous question',
+		'Previous answer',
+		'Follow-up',
+	]
+	assert (requests[1][1][-2].parts or [])[1:] == calls
+	assert [
+		part.function_response.name
+		for part in requests[1][1][-1].parts or []
+		if part.function_response
+	] == ['textSearch', 'imageSearch']
+	assert client.call_count == 2
+	assert all(call.kwargs['vertexai'] is True for call in client.call_args_list)
+	assert all('api_key' not in call.kwargs for call in client.call_args_list)
+
+
+@pytest.mark.anyio
+async def test_vertex_failure_is_sanitized_without_developer_fallback(
+	monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+	client = MagicMock(side_effect=RuntimeError('provider error with internal payload'))
+	monkeypatch.setattr('infrastructure.gemini.gemini_chat_llm.genai.Client', client)
+	monkeypatch.setattr(
+		'infrastructure.gemini.gemini_chat_llm.get_gemini_config',
+		lambda: GeminiConfig(chat_gemini_backend='vertex', google_cloud_project='test-project'),
+	)
+
+	with pytest.raises(RuntimeError, match='応答を生成できませんでした'):
+		_ = [event async for event in GeminiChatLLM().stream([], [], 'system')]
+
+	assert client.call_count == 1
+	assert client.call_args.kwargs['vertexai'] is True
+	assert 'internal payload' not in caplog.text
