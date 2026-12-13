@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import fixture from './fixtures/pdf-blog-layout.md?raw'
-import { renderPdfBlogMarkdown } from './pdf-blog-markdown'
+import { renderPdfBlogMarkdown } from '../../app/lib/pdf-blog-markdown'
 
 test('renders PDF blog headings, figures and formulas without corrupting normal Markdown', async () => {
   const html = await renderPdfBlogMarkdown(fixture)
