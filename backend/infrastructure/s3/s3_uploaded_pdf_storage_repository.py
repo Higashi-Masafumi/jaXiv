@@ -34,10 +34,15 @@ class S3UploadedPdfStorageRepository(IUploadedPdfStorageRepository):
 		async with create_s3_client(self._config) as s3:
 			await s3.download_file(self._bucket_name, object_key, str(file_path))
 
-	async def create_signed_url(self, object_key: str, expires_in: timedelta) -> str:
+	async def create_signed_url(
+		self, object_key: str, expires_in: timedelta, *, attachment: bool = False
+	) -> str:
+		params = {'Bucket': self._bucket_name, 'Key': object_key}
+		if attachment:
+			params['ResponseContentDisposition'] = 'attachment; filename="translated.pdf"'
 		async with create_s3_client(self._presign_config) as s3:
 			return await s3.generate_presigned_url(
 				'get_object',
-				Params={'Bucket': self._bucket_name, 'Key': object_key},
+				Params=params,
 				ExpiresIn=int(expires_in.total_seconds()),
 			)

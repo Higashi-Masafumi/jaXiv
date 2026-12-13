@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from application.usecase import PaginatedUploadedPdfs, UploadedPdfWithViewUrl
 from controller.schemas.generation import GenerationDetailSchema, GenerationStatusSchema
 from domain.entities import UploadedPdf
-from domain.value_objects import PdfPaperId
+from domain.value_objects import GenerationKind, PdfPaperId
 
 
 class UploadedPdfPathParams(BaseModel):
@@ -39,13 +39,17 @@ class UploadedPdfListItemSchema(UploadedPdfResponseSchema):
 class UploadedPdfDetailResponseSchema(UploadedPdfResponseSchema):
 	view_url: str
 	generations: list[GenerationDetailSchema]
+	enabled_generation_kinds: list[GenerationKind]
 
 	@classmethod
-	def from_result(cls, result: UploadedPdfWithViewUrl) -> UploadedPdfDetailResponseSchema:
+	def from_result(
+		cls, result: UploadedPdfWithViewUrl, enabled_kinds: frozenset[GenerationKind]
+	) -> UploadedPdfDetailResponseSchema:
 		return cls(
 			**UploadedPdfResponseSchema.from_entity(result.uploaded_pdf).model_dump(),
 			view_url=result.view_url,
 			generations=GenerationDetailSchema.for_each_kind_views(result.generations),
+			enabled_generation_kinds=[kind for kind in GenerationKind if kind in enabled_kinds],
 		)
 
 

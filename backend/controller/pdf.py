@@ -23,8 +23,9 @@ from controller.schemas.uploaded_pdf import (
 	UploadedPdfResponseSchema,
 )
 from domain.entities import AuthUser, UploadedPdf
-from domain.value_objects import UserId
+from domain.value_objects import GenerationKind, UserId
 from infrastructure.dependencies import (
+	get_enabled_generation_kinds,
 	get_get_my_uploaded_pdf,
 	get_list_my_uploaded_pdfs,
 	get_register_uploaded_pdf,
@@ -82,9 +83,10 @@ async def get_my_pdf(
 	path_params: Annotated[UploadedPdfPathParams, PathParam()],
 	user_id: Annotated[uuid.UUID, Depends(get_required_user_id)],
 	get_my_uploaded_pdf: Annotated[GetMyUploadedPdfUseCase, Depends(get_get_my_uploaded_pdf)],
+	enabled_kinds: Annotated[frozenset[GenerationKind], Depends(get_enabled_generation_kinds)],
 ) -> UploadedPdfDetailResponseSchema:
 	result = await get_my_uploaded_pdf.execute(pdf_id=path_params.pdf_id, owner_id=UserId(user_id))
-	return UploadedPdfDetailResponseSchema.from_result(result)
+	return UploadedPdfDetailResponseSchema.from_result(result, enabled_kinds)
 
 
 @router.get(

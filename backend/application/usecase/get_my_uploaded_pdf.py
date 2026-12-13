@@ -59,7 +59,7 @@ class GetMyUploadedPdfUseCase:
 		if state is None or state.translation_object_key is None:
 			raise UploadedPdfNotFoundError(str(pdf_id))
 		url = await self._storage.create_signed_url(
-			state.translation_object_key, UploadedPdf.VIEW_URL_TTL
+			state.translation_object_key, UploadedPdf.VIEW_URL_TTL, attachment=True
 		)
 		return UploadedPdfTranslationDownload(url=url)
 

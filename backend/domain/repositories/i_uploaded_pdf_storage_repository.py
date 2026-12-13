@@ -17,6 +17,8 @@ class IUploadedPdfStorageRepository(ABC):
 		...
 
 	@abstractmethod
-	async def create_signed_url(self, object_key: str, expires_in: timedelta) -> str:
+	async def create_signed_url(
+		self, object_key: str, expires_in: timedelta, *, attachment: bool = False
+	) -> str:
 		"""Return a URL that opens the object until ``expires_in`` has passed."""
 		...

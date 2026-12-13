@@ -710,6 +710,10 @@ export type UploadedPdfDetailResponseSchema = {
    * Generations
    */
   generations: Array<GenerationDetailSchema>
+  /**
+   * Enabled Generation Kinds
+   */
+  enabled_generation_kinds: Array<GenerationKind>
 }
 
 /**

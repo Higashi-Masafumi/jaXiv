@@ -2398,6 +2398,13 @@
             },
             "type": "array",
             "title": "Generations"
+          },
+          "enabled_generation_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationKind"
+            },
+            "type": "array",
+            "title": "Enabled Generation Kinds"
           }
         },
         "type": "object",
@@ -2407,7 +2414,8 @@
           "byte_size",
           "created_at",
           "view_url",
-          "generations"
+          "generations",
+          "enabled_generation_kinds"
         ],
         "title": "UploadedPdfDetailResponseSchema"
       },
