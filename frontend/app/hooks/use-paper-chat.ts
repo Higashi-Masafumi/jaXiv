@@ -87,11 +87,19 @@ export function usePaperChat(
         setStatus('idle')
         return
       }
+      if (data.paper_id !== paperId) {
+        setError({
+          code: 'unknown',
+          message: 'この論文のチャット履歴を開けません。',
+        })
+        setStatus('idle')
+        return
+      }
       setMessages(data.messages ?? [])
       setStatus('idle')
     })()
     return () => ac.abort()
-  }, [initialThreadIdAtMount])
+  }, [initialThreadIdAtMount, paperId])
 
   const sendMessage = useCallback(
     async (text: string) => {

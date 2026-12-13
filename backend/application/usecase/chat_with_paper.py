@@ -30,7 +30,7 @@ from domain.entities.chat import (
 	ToolResultBlock,
 	ToolUseBlock,
 )
-from domain.errors.domain_error import ChatLimitExceededError
+from domain.errors.domain_error import ChatLimitExceededError, ChatThreadNotFoundError
 from domain.gateways.i_chat_llm_gateway import (
 	IChatLLMGateway,
 	LLMTextDelta,
@@ -46,6 +46,9 @@ SYSTEM_PROMPT = """\
 あなたは論文の内容についての質問に答えるアシスタントです。
 論文内容を検索するツールを使用して事実に基づいた正確な回答を行なってください。
 回答はマークダウン形式で記述してください。
+今回の質問のツール結果を根拠に述べた箇所の直後に、対応する項目の citation_id を
+[原文](#cite-識別子) の形式で引用してください。識別子は結果の値をそのまま使い、
+検索結果にない出典やページを作らないでください。
 数式はKaTeX形式（ブロック数式は $$...$$ 、インライン数式は $...$ ）で記述してください。
 """
 
@@ -61,7 +64,7 @@ RAG_TOOLS: list[ToolDefinition] = [
 	),
 	ToolDefinition(
 		name='imageSearch',
-		description='図・画像に関連する検索。キャプションの意味で近い図の画像URLを返す。図やスクリーンショットの話題に使う。queryは英語で指定する。',
+		description='図・画像に関連する検索。近い図のキャプションと原文ページを返す。図やスクリーンショットの話題に使う。queryは英語で指定する。',
 		parameters={
 			'type': 'object',
 			'properties': {'query': {'type': 'string', 'description': '検索クエリ（自然言語）'}},
@@ -113,6 +116,8 @@ class ChatWithPaperUseCase:
 				repo = uow.chat_thread_repository
 				if thread_id:
 					thread = await repo.find_by_id(thread_id, user_id)
+					if thread.paper_id != paper_id:
+						raise ChatThreadNotFoundError(str(thread_id))
 				else:
 					thread = await repo.create(paper_id, user_id)
 
@@ -185,12 +190,29 @@ class ChatWithPaperUseCase:
 							text_result = await self._rag_text.execute(
 								paper_id, query, reader=auth_user.user_id
 							)
-							result_content = text_result.model_dump()
+							result_content = {
+								'chunks': [
+									{**hit.model_dump(), 'citation_id': uuid.uuid4().hex}
+									for hit in text_result.chunks
+								]
+							}
 						elif tu.name == 'imageSearch':
 							image_result = await self._rag_image.execute(
 								paper_id, query, reader=auth_user.user_id
 							)
-							result_content = image_result.model_dump()
+							result_content = {
+								'items': [
+									{
+										**hit.model_dump(
+											exclude={'image_url'}
+											if paper_id.startswith('pdf-')
+											else None
+										),
+										'citation_id': uuid.uuid4().hex,
+									}
+									for hit in image_result.items
+								]
+							}
 						else:
 							yield ErrorEvent(message=f'Unknown tool: {tu.name}')
 							unknown_tool = True

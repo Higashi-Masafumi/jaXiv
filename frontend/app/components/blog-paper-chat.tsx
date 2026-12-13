@@ -47,7 +47,18 @@ import type {
   ToolResultBlock,
   ToolUseBlock,
 } from '~/api/types.gen'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '~/components/ui/tooltip'
 import { cn } from '~/lib/utils'
+import {
+  chatCitationIndex,
+  resolveChatCitation,
+  type ChatCitation,
+} from '~/lib/chat-citations'
 import { type PaperChatMessage, usePaperChat } from '~/hooks/use-paper-chat'
 
 const dateFormatter = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short' })
@@ -233,9 +244,13 @@ function buildToolResultIndex(
 function AssistantMessage({
   message,
   toolResults,
+  citations,
+  articlePath,
 }: {
   message: PaperChatMessage
   toolResults: Map<string, ToolResultBlock>
+  citations?: ReadonlyMap<string, ChatCitation>
+  articlePath?: string
 }) {
   return (
     <div className="flex min-w-0 justify-start">
@@ -245,36 +260,78 @@ function AssistantMessage({
           'px-4 py-3 text-[15px] leading-7 shadow-[0_1px_2px_rgb(0_0_0/0.02)]',
         )}
       >
-        {message.content.map((block, i) => {
-          if (block.type === 'text') {
-            return (
-              <MarkdownWithMath key={i} variant="default">
-                {block.text}
-              </MarkdownWithMath>
-            )
-          }
-          if (block.type === 'tool_use') {
-            const result = toolResults.get(block.id) ?? null
-            const tu: ResolvedToolUse = {
-              block,
-              result,
-              state: result
-                ? result.is_error
-                  ? 'error'
-                  : 'done'
-                : 'executing',
+        <TooltipProvider>
+          {message.content.map((block, i) => {
+            if (block.type === 'text') {
+              return (
+                <MarkdownWithMath
+                  key={i}
+                  variant="default"
+                  renderLink={({ href, children, title }) => {
+                    const source = resolveChatCitation(
+                      href,
+                      citations,
+                      articlePath,
+                    )
+                    if (!source)
+                      return (
+                        <a href={href} title={title}>
+                          {children}
+                        </a>
+                      )
+                    const label = source.href ? (
+                      <Link
+                        to={source.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {source.label}
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {source.label}
+                      </span>
+                    )
+                    if (!source.excerpt) return label
+                    return (
+                      <Tooltip>
+                        <TooltipTrigger asChild>{label}</TooltipTrigger>
+                        <TooltipContent className="max-w-sm">
+                          <p className="line-clamp-6 whitespace-pre-line">
+                            {source.excerpt}
+                          </p>
+                        </TooltipContent>
+                      </Tooltip>
+                    )
+                  }}
+                >
+                  {block.text}
+                </MarkdownWithMath>
+              )
             }
-            return (
-              <ToolUseView
-                key={i}
-                block={tu.block}
-                result={tu.result}
-                state={tu.state}
-              />
-            )
-          }
-          return null
-        })}
+            if (block.type === 'tool_use') {
+              const result = toolResults.get(block.id) ?? null
+              const tu: ResolvedToolUse = {
+                block,
+                result,
+                state: result
+                  ? result.is_error
+                    ? 'error'
+                    : 'done'
+                  : 'executing',
+              }
+              return (
+                <ToolUseView
+                  key={i}
+                  block={tu.block}
+                  result={tu.result}
+                  state={tu.state}
+                />
+              )
+            }
+            return null
+          })}
+        </TooltipProvider>
       </div>
     </div>
   )
@@ -504,10 +561,11 @@ const STARTER_QUESTIONS = [
 
 function ChatView(props: {
   paperId: string
+  articlePath?: string
   initialThreadId: string | null
   onThreadCreated: (id: string) => void
 }) {
-  const { paperId, initialThreadId, onThreadCreated } = props
+  const { paperId, initialThreadId, onThreadCreated, articlePath } = props
   const { isAnonymous, signInWithGoogle } = useAuth()
   const [input, setInput] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -523,6 +581,7 @@ function ChatView(props: {
   const limitReached = error?.code === 'chat_limit_exceeded'
 
   const toolResults = useMemo(() => buildToolResultIndex(messages), [messages])
+  const citations = useMemo(() => chatCitationIndex(messages), [messages])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -606,6 +665,8 @@ function ChatView(props: {
                   key={m.id}
                   message={m}
                   toolResults={toolResults}
+                  citations={citations.get(m.id)}
+                  articlePath={articlePath}
                 />
               ) : (
                 <UserMessage key={m.id} message={m} />
@@ -641,7 +702,13 @@ function ChatView(props: {
   )
 }
 
-export function BlogPaperChat({ paperId }: { paperId: string }) {
+export function BlogPaperChat({
+  paperId,
+  articlePath,
+}: {
+  paperId: string
+  articlePath?: string
+}) {
   const [view, setView] = useState<'chat' | 'history'>('chat')
   const [searchParams, setSearchParams] = useSearchParams()
   // URL はブックマーク・共有用に同期するが、ChatView への受け渡しには
@@ -753,6 +820,7 @@ export function BlogPaperChat({ paperId }: { paperId: string }) {
         <ChatView
           key={chatKey}
           paperId={paperId}
+          articlePath={articlePath}
           initialThreadId={threadId}
           onThreadCreated={handleThreadCreated}
         />

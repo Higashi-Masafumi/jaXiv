@@ -88,6 +88,9 @@ const markdownComponents: NonNullable<
 type MarkdownWithMathProps = {
   children: string
   className?: string
+  renderLink?: NonNullable<
+    ComponentProps<typeof ReactMarkdown>['components']
+  >['a']
   /** ユーザー吹き出し（chat-user-surface 背景）用の文字・KaTeX 色 */
   variant?: 'default' | 'primary'
 }
@@ -96,6 +99,7 @@ export function MarkdownWithMath({
   children,
   className,
   variant = 'default',
+  renderLink,
 }: MarkdownWithMathProps) {
   return (
     <div
@@ -118,7 +122,11 @@ export function MarkdownWithMath({
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath, remarkBreaks]}
         rehypePlugins={[rehypeKatex]}
-        components={markdownComponents}
+        components={
+          renderLink
+            ? { ...markdownComponents, a: renderLink }
+            : markdownComponents
+        }
       >
         {children}
       </ReactMarkdown>
