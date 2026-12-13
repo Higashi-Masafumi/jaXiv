@@ -13,6 +13,7 @@ import type {
 import { PageHeader } from '~/components/page-header'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import { blogPostPath } from '~/lib/blog-path'
 import { generationStatusLabel, isGenerationActive } from '~/lib/pdf-generation'
 import type { Route } from './+types/my-pdf.$pdfId'
@@ -168,20 +169,19 @@ function GenerationCard({
 
 function PdfPreview({
   pdf,
-  translatedUrl,
+  generation,
 }: {
   pdf: UploadedPdfDetailResponseSchema
-  translatedUrl?: string | null
+  generation?: GenerationDetailSchema
 }) {
+  const translatedUrl = generation?.translation_url
   const [sourceUrl, setSourceUrl] = useState(pdf.view_url)
   const [translation, setTranslation] = useState(translatedUrl)
   if (!translation && translatedUrl) setTranslation(translatedUrl)
-  const [isTranslated, setIsTranslated] = useState(false)
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(false)
-  const src = isTranslated && translation ? translation : sourceUrl
 
   async function refresh() {
     setRefreshing(true)
@@ -201,66 +201,69 @@ function PdfPreview({
     setRefreshing(false)
   }
 
+  function preview(title: string, url: string) {
+    return (
+      <iframe
+        key={revision}
+        title={title}
+        src={`${url}#page=${page}`}
+        className="h-[65vh] min-h-64 w-full rounded-lg border"
+      />
+    )
+  }
+
   return (
-    <section aria-labelledby="pdf-preview-heading" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="pdf-preview-heading" className="text-lg font-semibold">
-          PDFプレビュー
-        </h2>
+    <Tabs defaultValue="original">
+      <div className="flex flex-wrap items-center gap-2">
+        <TabsList aria-label="PDFの種類">
+          <TabsTrigger value="original">原文PDF</TabsTrigger>
+          <TabsTrigger value="translation">日本語PDF</TabsTrigger>
+        </TabsList>
+        <label htmlFor="preview-page" className="text-sm">
+          ページ
+        </label>
+        <Input
+          id="preview-page"
+          type="number"
+          min={1}
+          max={30}
+          value={page}
+          className="w-20"
+          onChange={event => {
+            const next = event.currentTarget.valueAsNumber
+            if (Number.isInteger(next) && next >= 1 && next <= 30) setPage(next)
+          }}
+        />
         <Button
           variant="outline"
+          className="sm:ml-auto"
           disabled={refreshing}
           onClick={() => void refresh()}
         >
           {refreshing ? '再取得中…' : 'プレビューを再取得'}
         </Button>
       </div>
-      {translation && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant={isTranslated ? 'outline' : 'default'}
-            aria-pressed={!isTranslated}
-            onClick={() => setIsTranslated(false)}
-          >
-            原文
-          </Button>
-          <Button
-            variant={isTranslated ? 'default' : 'outline'}
-            aria-pressed={isTranslated}
-            onClick={() => setIsTranslated(true)}
-          >
-            訳文
-          </Button>
-          <label htmlFor="preview-page" className="text-sm">
-            ページ
-          </label>
-          <Input
-            id="preview-page"
-            type="number"
-            min={1}
-            max={30}
-            value={page}
-            className="w-20"
-            onChange={event => {
-              const next = event.currentTarget.valueAsNumber
-              if (Number.isInteger(next) && next >= 1 && next <= 30)
-                setPage(next)
-            }}
-          />
-        </div>
-      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           プレビューを再取得できませんでした。
         </p>
       )}
-      <iframe
-        key={revision}
-        title={isTranslated ? '日本語PDF' : '原本PDF'}
-        src={`${src}#page=${page}`}
-        className="h-[65vh] min-h-64 w-full rounded-lg border"
-      />
-    </section>
+      <TabsContent value="original">
+        {preview('原文PDF', sourceUrl)}
+      </TabsContent>
+      <TabsContent value="translation" className="space-y-3">
+        {generation && (
+          <GenerationCard
+            pdfId={pdf.pdf_id}
+            generation={generation}
+            enabled={
+              pdf.enabled_generation_kinds?.includes('translation') ?? false
+            }
+          />
+        )}
+        {translation && preview('日本語PDF', translation)}
+      </TabsContent>
+    </Tabs>
   )
 }
 
@@ -285,6 +288,7 @@ export default function MyPdfDetail({
       ? lastSuccessful.current
       : undefined)
   const active = data?.generations.some(isGenerationActive) ?? false
+  const blog = data?.generations.find(generation => generation.kind === 'blog')
   const translation = data?.generations.find(
     generation => generation.kind === 'translation',
   )
@@ -314,24 +318,17 @@ export default function MyPdfDetail({
                 )}
               </time>
             </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {data.generations.map(generation => (
-                <GenerationCard
-                  key={`${data.pdf_id}-${generation.kind}`}
-                  pdfId={data.pdf_id}
-                  generation={generation}
-                  enabled={
-                    data.enabled_generation_kinds?.includes(generation.kind) ??
-                    false
-                  }
-                />
-              ))}
-            </div>
-            <PdfPreview
-              key={data.pdf_id}
-              pdf={data}
-              translatedUrl={translation?.translation_url}
-            />
+            {blog && (
+              <GenerationCard
+                key={`blog-${data.pdf_id}`}
+                pdfId={data.pdf_id}
+                generation={blog}
+                enabled={
+                  data.enabled_generation_kinds?.includes('blog') ?? false
+                }
+              />
+            )}
+            <PdfPreview key={data.pdf_id} pdf={data} generation={translation} />
           </>
         ) : (
           <p role="alert">

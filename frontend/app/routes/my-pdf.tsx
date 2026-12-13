@@ -193,7 +193,6 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
           </p>
         ) : (
           <>
-            <h2 className="text-lg font-semibold">登録済みPDF</h2>
             <upload.Form
               method="post"
               encType="multipart/form-data"
@@ -233,11 +232,11 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
             </upload.Form>
             {!data ? (
               <p role="alert">
-                PDF一覧を読み込めませんでした。ページを開き直してください。
+                論文一覧を読み込めませんでした。ページを開き直してください。
               </p>
             ) : data.total === 0 ? (
               <p className="rounded-lg border border-dashed p-6 text-muted-foreground">
-                登録済みのPDFはありません。
+                登録した論文はありません。
               </p>
             ) : (
               <>
