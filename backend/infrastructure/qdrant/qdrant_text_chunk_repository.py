@@ -43,11 +43,13 @@ class QdrantTextChunkRepository(ITextChunkRepository):
 				collection_name=qdrant_config.text_collection_name,
 				vectors_config=VectorParams(size=self.VECTOR_DIM, distance=Distance.COSINE),
 			)
-		self._client.create_payload_index(
-			collection_name=qdrant_config.text_collection_name,
-			field_name='paper_id',
-			field_schema=PayloadSchemaType.KEYWORD,
-		)
+		# フィルタに使うフィールドは strict mode の Qdrant（Cloud 等）でインデックスが必須
+		for field_name in ('paper_id', 'revision'):
+			self._client.create_payload_index(
+				collection_name=qdrant_config.text_collection_name,
+				field_name=field_name,
+				field_schema=PayloadSchemaType.KEYWORD,
+			)
 
 	async def save(self, chunk: DocumentTextChunk, *, revision: str | None = None) -> None:
 		self._client.upsert(

@@ -62,11 +62,13 @@ class QdrantFigureChunkRepository(IFigureChunkRepository):
 					'caption': VectorParams(size=self.CAPTION_DIM, distance=Distance.COSINE),
 				},
 			)
-		self._client.create_payload_index(
-			collection_name=qdrant_config.figure_collection_name,
-			field_name='paper_id',
-			field_schema=PayloadSchemaType.KEYWORD,
-		)
+		# フィルタに使うフィールドは strict mode の Qdrant（Cloud 等）でインデックスが必須
+		for field_name in ('paper_id', 'revision'):
+			self._client.create_payload_index(
+				collection_name=qdrant_config.figure_collection_name,
+				field_name=field_name,
+				field_schema=PayloadSchemaType.KEYWORD,
+			)
 
 	async def save(self, chunk: DocumentFigureChunk, *, revision: str | None = None) -> None:
 		self._client.upsert(

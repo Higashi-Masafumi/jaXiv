@@ -666,10 +666,25 @@ def test_pdf_blog_retry_publishes_one_private_article_and_one_index_revision(
 		for event in events
 		if (block := event.get('block')) and block.get('type') == 'tool_result'
 	}
+	chat_text = tool_results['textSearch']['chunks'][0]
+	citation_id = chat_text.pop('citation_id')
+	assert uuid.UUID(hex=citation_id).hex == citation_id
 	assert tool_results['textSearch'] == text
 	chat_figure = tool_results['imageSearch']['items'][0]
 	assert chat_figure['caption'] == 'attempt 2'
-	assert httpx.get(chat_figure['image_url']).content == b'figure bytes'
+	assert uuid.UUID(hex=chat_figure['citation_id']).hex == chat_figure['citation_id']
+	assert chat_figure['citation_id'] != citation_id
+	assert 'image_url' not in chat_figure
+	thread_id = next(event['thread_id'] for event in events if event['type'] == 'thread_id')
+	saved = pdf_api.get(f'/api/v1/chat/threads/{thread_id}').json()
+	assert citation_id in json.dumps(saved['messages'])
+	assert 'X-Amz-Signature' not in json.dumps(saved['messages'])
+	wrong_paper = pdf_api.post(
+		'/api/v1/chat/paper/1706.03762', json={'message': 'Other paper', 'thread_id': thread_id}
+	)
+	assert '"type":"error"' in wrong_paper.text
+	assert thread_id in wrong_paper.text
+	assert 'tool_result' not in wrong_paper.text
 
 	for denied in (uuid.uuid4(), None):
 		current_user.user_id = denied

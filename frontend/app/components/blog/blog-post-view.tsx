@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { BlogPaperChat } from '~/components/blog-paper-chat'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import {
@@ -9,6 +9,8 @@ import {
 } from '~/components/ui/resizable'
 import { useIsMobile } from '~/hooks/use-mobile'
 import type { BlogPostResponseSchema } from '~/api/types.gen'
+import { blogPostPath } from '~/lib/blog-path'
+import { sourcePdfAtPage } from '~/lib/chat-citations'
 
 export type BlogPostWithHtml = BlogPostResponseSchema & { contentHtml: string }
 
@@ -23,6 +25,19 @@ export function BlogPostView({
   registeredPdf?: { originalUrl: string; translationUrl?: string | null }
 }) {
   const isMobile = useIsMobile()
+  const [searchParams] = useSearchParams()
+  const sourcePage = Number(searchParams.get('sourcePage'))
+  const originalPdf = sourcePdfAtPage(
+    registeredPdf?.originalUrl ?? post.source_url,
+    sourcePage,
+  )
+  const defaultTab =
+    originalPdf && Number.isSafeInteger(sourcePage) && sourcePage > 0
+      ? 'pdf'
+      : 'blog'
+  const articlePath = originalPdf
+    ? blogPostPath(paperId, post.source_type)
+    : undefined
   const sourceLink = post.source_type === 'arxiv' ? post.source_url : undefined
 
   useEffect(() => {
@@ -62,7 +77,7 @@ export function BlogPostView({
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
       <iframe
         title="論文PDF"
-        src={registeredPdf?.originalUrl ?? post.source_url ?? undefined}
+        src={originalPdf}
         className="min-h-0 w-full flex-1 border-0"
       />
     </div>
@@ -105,7 +120,7 @@ export function BlogPostView({
     return (
       <div className="h-svh overflow-hidden">
         <Tabs
-          defaultValue="blog"
+          defaultValue={defaultTab}
           className="flex h-full min-h-0 flex-col gap-3 px-4 pb-2 pt-3"
         >
           <TabsList
@@ -136,7 +151,7 @@ export function BlogPostView({
             value="chat"
             className="mt-0 -mx-4 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border/40 data-[state=inactive]:hidden"
           >
-            <BlogPaperChat paperId={paperId} />
+            <BlogPaperChat paperId={paperId} articlePath={articlePath} />
           </TabsContent>
         </Tabs>
       </div>
@@ -149,7 +164,7 @@ export function BlogPostView({
         <ResizablePanel defaultSize={62} minSize={30}>
           <div className="flex h-full min-h-0 flex-col px-4 py-8">
             <Tabs
-              defaultValue="blog"
+              defaultValue={defaultTab}
               className="flex min-h-0 flex-1 flex-col gap-4"
             >
               <TabsList
@@ -185,7 +200,7 @@ export function BlogPostView({
           minSize={20}
           className="min-h-0 overflow-hidden"
         >
-          <BlogPaperChat paperId={paperId} />
+          <BlogPaperChat paperId={paperId} articlePath={articlePath} />
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>
