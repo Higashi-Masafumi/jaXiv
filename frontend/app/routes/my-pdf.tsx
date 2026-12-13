@@ -16,7 +16,7 @@ import {
   BlogListPagination,
   parsePageParams,
 } from '~/components/blog/blog-list-pagination'
-import { blogPostPath } from '~/lib/blog-path'
+import { BlogPostCard, PaperListCard } from '~/components/blog/blog-post-card'
 import { PageHeader } from '~/components/page-header'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
@@ -168,39 +168,36 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
                       {data?.items.length || blogs?.items.length ? (
                         <ul
                           id="past-blogs"
-                          className="divide-y rounded-lg border"
+                          className="grid gap-3 sm:grid-cols-2"
                         >
                           {data?.items.map(pdf => (
                             <li key={pdf.pdf_id}>
-                              <Link
-                                className="block break-all p-4 font-medium hover:bg-muted"
+                              <PaperListCard
                                 to={`/my-pdf/${pdf.pdf_id}`}
-                              >
-                                {pdf.file_name}
-                                <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                                  {pdf.generations.map(generation => (
-                                    <span key={generation.kind}>
-                                      {generation.kind === 'blog'
-                                        ? 'ブログ'
-                                        : '日本語PDF'}{' '}
-                                      {generationStatusLabel[generation.status]}
-                                    </span>
-                                  ))}
-                                </span>
-                              </Link>
+                                title={pdf.file_name}
+                                date={pdf.created_at}
+                                metadata={
+                                  <span className="flex flex-wrap gap-x-3 gap-y-1">
+                                    {pdf.generations.map(generation => (
+                                      <span key={generation.kind}>
+                                        {generation.kind === 'blog'
+                                          ? 'ブログ'
+                                          : '日本語PDF'}{' '}
+                                        {
+                                          generationStatusLabel[
+                                            generation.status
+                                          ]
+                                        }
+                                      </span>
+                                    ))}
+                                  </span>
+                                }
+                              />
                             </li>
                           ))}
                           {blogs?.items.map(post => (
                             <li key={post.paper_id}>
-                              <Link
-                                className="block break-all p-4 font-medium hover:bg-muted"
-                                to={blogPostPath(post.paper_id, 'pdf')}
-                              >
-                                {post.title}
-                                <span className="mt-1 block text-xs text-muted-foreground">
-                                  ブログ
-                                </span>
-                              </Link>
+                              <BlogPostCard post={post} showPaperId={false} />
                             </li>
                           ))}
                         </ul>

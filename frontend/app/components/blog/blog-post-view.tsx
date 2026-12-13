@@ -23,6 +23,7 @@ export function BlogPostView({
   registeredPdf?: { originalUrl: string; translationUrl?: string | null }
 }) {
   const isMobile = useIsMobile()
+  const sourceLink = post.source_type === 'arxiv' ? post.source_url : undefined
 
   useEffect(() => {
     import('zenn-embed-elements')
@@ -30,21 +31,21 @@ export function BlogPostView({
 
   const blogPanel = (
     <div className="mx-auto max-w-3xl">
-      {(post.authors.length > 0 || post.source_url) && (
+      {(post.authors.length > 0 || sourceLink) && (
         <header className="mb-8 space-y-2">
           {post.authors.length > 0 && (
             <p className="text-sm text-muted-foreground">
               {post.authors.join(', ')}
             </p>
           )}
-          {post.source_url && (
+          {sourceLink && (
             <a
-              href={post.source_url}
+              href={sourceLink}
               target="_blank"
               rel="noreferrer"
               className="text-sm text-primary hover:underline"
             >
-              {post.source_url}
+              {sourceLink}
             </a>
           )}
         </header>
