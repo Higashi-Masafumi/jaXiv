@@ -2,6 +2,7 @@ import logging
 
 from fastapi import FastAPI
 
+from controller.blog_document import router as blog_document_router
 from controller.extract import router
 
 logging.basicConfig(
@@ -19,5 +20,6 @@ app = FastAPI(
     servers=[{"url": "/", "description": "Current origin"}],
 )
 app.include_router(router)
+app.include_router(blog_document_router)
 
 logger.info("Layout Analysis Service application started successfully.")

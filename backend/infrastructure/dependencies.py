@@ -48,6 +48,7 @@ from application.usecase import (
 	UpsertTopicSubscriptionUseCase,
 )
 from domain.entities.auth_user import AuthUser
+from domain.gateways.i_pdf_blog_document_extractor import IPdfBlogDocumentExtractor
 from domain.value_objects import GenerationKind
 from domain.gateways import (
 	IArxivSourceFetcher,
@@ -95,6 +96,7 @@ from infrastructure.gemini import (
 	GeminiFigureQueryGenerator,
 )
 from infrastructure.layout_analysis import HttpQueryEmbeddingGateway
+from infrastructure.pdf.http_pdf_blog_document_extractor import HttpPdfBlogDocumentExtractor
 from infrastructure.pdf import (
 	HttpImageEmbedder,
 	HttpPdfChunkAnalyzer,
@@ -382,6 +384,10 @@ def get_blog_post_generator() -> IBlogPostGenerator:
 
 def get_pdf_blog_post_generator() -> IPdfBlogPostGenerator:
 	return GeminiBlogPostGenerator()
+
+
+def get_pdf_blog_document_extractor() -> IPdfBlogDocumentExtractor:
+	return HttpPdfBlogDocumentExtractor()
 
 
 def get_pdf_figure_extractor() -> IPdfFigureExtractor:
