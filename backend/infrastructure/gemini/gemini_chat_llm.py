@@ -78,6 +78,8 @@ class GeminiChatLLM(IChatLLMGateway):
 		messages: list[ChatMessage],
 		tools: list[ToolDefinition],
 		system_prompt: str,
+		*,
+		allow_function_calls: bool = True,
 	) -> AsyncIterator[LLMStreamEvent]:
 		contents = self._to_contents(messages)
 
@@ -95,6 +97,17 @@ class GeminiChatLLM(IChatLLMGateway):
 					]
 				)
 			]
+		# Gemini 3 は、ツールを使ったターンの途中で宣言を外すと本文を返さない。
+		# 宣言は残し、関数呼び出しだけ禁止する。
+		tool_config = (
+			types.ToolConfig(
+				function_calling_config=types.FunctionCallingConfig(
+					mode=types.FunctionCallingConfigMode.NONE
+				)
+			)
+			if tools and not allow_function_calls
+			else None
+		)
 
 		started_at = perf_counter()
 		usage = None
@@ -112,6 +125,7 @@ class GeminiChatLLM(IChatLLMGateway):
 			config = types.GenerateContentConfig(
 				system_instruction=system_prompt,
 				tools=gemini_tools,  # type: ignore[arg-type]
+				tool_config=tool_config,
 				thinking_config=thinking_config,
 			)
 			with self._create_client() as client:
