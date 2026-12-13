@@ -190,12 +190,18 @@ def test_completed_translation_returns_signed_url(
 	assert detail['status'] == 'succeeded'
 	translation_url = httpx.URL(detail['translation_url'])
 	assert translation_url.path.endswith(object_key)
+	assert 'response-content-disposition' not in translation_url.params
 	assert translation_url.params['X-Amz-Expires'] == str(
 		int(UploadedPdf.VIEW_URL_TTL.total_seconds())
 	)
 	download = pdf_api.get(path)
 	assert download.status_code == 200
-	assert httpx.URL(download.json()['url']).path.endswith(object_key)
+	download_url = httpx.URL(download.json()['url'])
+	assert download_url.path.endswith(object_key)
+	assert (
+		download_url.params['response-content-disposition']
+		== 'attachment; filename="translated.pdf"'
+	)
 	current_user.user_id = uuid.uuid4()
 	assert pdf_api.get(path).status_code == 404
 

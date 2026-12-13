@@ -22,6 +22,7 @@ import { BlogListSkeleton } from '~/components/blog/blog-card-skeleton'
 import { PageHeader } from '~/components/page-header'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { generationStatusLabel } from '~/lib/pdf-generation'
 import type { Route } from './+types/my-pdf'
 
 export function meta() {
@@ -248,6 +249,16 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
                         to={`/my-pdf/${pdf.pdf_id}`}
                       >
                         {pdf.file_name}
+                        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                          {pdf.generations.map(generation => (
+                            <span key={generation.kind}>
+                              {generation.kind === 'blog'
+                                ? 'ブログ'
+                                : '日本語PDF'}{' '}
+                              {generationStatusLabel[generation.status]}
+                            </span>
+                          ))}
+                        </span>
                       </Link>
                     </li>
                   ))}
