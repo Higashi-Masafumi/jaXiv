@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useFetcher, useRevalidator } from 'react-router'
+import { Link, useFetcher, useRevalidator, useSearchParams } from 'react-router'
 
 import {
   downloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGet,
@@ -174,6 +174,7 @@ function PdfPreview({
   pdf: UploadedPdfDetailResponseSchema
   generation?: GenerationDetailSchema
 }) {
+  const [searchParams] = useSearchParams()
   const translatedUrl = generation?.translation_url
   const [sourceUrl, setSourceUrl] = useState(pdf.view_url)
   const [translation, setTranslation] = useState(translatedUrl)
@@ -213,7 +214,11 @@ function PdfPreview({
   }
 
   return (
-    <Tabs defaultValue="original">
+    <Tabs
+      defaultValue={
+        searchParams.get('tab') === 'translation' ? 'translation' : 'original'
+      }
+    >
       <div className="flex flex-wrap items-center gap-2">
         <TabsList aria-label="PDFの種類">
           <TabsTrigger value="original">原文PDF</TabsTrigger>

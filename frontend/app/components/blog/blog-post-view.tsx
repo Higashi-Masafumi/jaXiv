@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Link } from 'react-router'
 import { BlogPaperChat } from '~/components/blog-paper-chat'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import {
@@ -15,9 +16,11 @@ export type BlogPostWithHtml = BlogPostResponseSchema & { contentHtml: string }
 export function BlogPostView({
   post,
   paperId,
+  registeredPdf,
 }: {
   post: BlogPostWithHtml
   paperId: string
+  registeredPdf?: { originalUrl: string; translationUrl?: string | null }
 }) {
   const isMobile = useIsMobile()
 
@@ -58,10 +61,41 @@ export function BlogPostView({
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
       <iframe
         title="論文PDF"
-        src={post.source_url ?? ''}
+        src={registeredPdf?.originalUrl ?? post.source_url ?? undefined}
         className="min-h-0 w-full flex-1 border-0"
       />
     </div>
+  )
+
+  const japanesePanel = registeredPdf && (
+    <TabsContent
+      value="japanese-pdf"
+      className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden data-[state=inactive]:hidden"
+    >
+      <Link
+        to={`/my-pdf/${paperId}?tab=translation`}
+        className="text-sm text-primary underline"
+      >
+        {registeredPdf.translationUrl
+          ? '日本語PDFのダウンロードへ'
+          : '日本語PDFの作成・進捗を確認'}
+      </Link>
+      {registeredPdf.translationUrl && (
+        <iframe
+          title="日本語PDF"
+          src={registeredPdf.translationUrl}
+          className="min-h-0 w-full flex-1 border-0"
+        />
+      )}
+    </TabsContent>
+  )
+  const pdfTabs = (
+    <>
+      <TabsTrigger value="pdf">{registeredPdf ? '原文PDF' : 'PDF'}</TabsTrigger>
+      {registeredPdf && (
+        <TabsTrigger value="japanese-pdf">日本語PDF</TabsTrigger>
+      )}
+    </>
   )
 
   // Mobile: a single column with the chat as a third tab. The side-by-side
@@ -78,7 +112,7 @@ export function BlogPostView({
             className="h-9 w-full shrink-0 justify-start pl-10"
           >
             <TabsTrigger value="blog">ブログ</TabsTrigger>
-            <TabsTrigger value="pdf">PDF</TabsTrigger>
+            {pdfTabs}
             <TabsTrigger value="chat">アシスタント</TabsTrigger>
           </TabsList>
 
@@ -95,6 +129,7 @@ export function BlogPostView({
           >
             {pdfPanel}
           </TabsContent>
+          {japanesePanel}
 
           <TabsContent
             value="chat"
@@ -121,7 +156,7 @@ export function BlogPostView({
                 className="h-9 w-full max-w-md shrink-0 justify-start"
               >
                 <TabsTrigger value="blog">ブログ</TabsTrigger>
-                <TabsTrigger value="pdf">PDF</TabsTrigger>
+                {pdfTabs}
               </TabsList>
 
               <TabsContent
@@ -137,6 +172,7 @@ export function BlogPostView({
               >
                 {pdfPanel}
               </TabsContent>
+              {japanesePanel}
             </Tabs>
           </div>
         </ResizablePanel>
