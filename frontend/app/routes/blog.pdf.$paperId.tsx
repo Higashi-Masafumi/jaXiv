@@ -1,10 +1,10 @@
-import markdownToHtml from 'zenn-markdown-html'
 import { BookOpenIcon } from 'lucide-react'
 import {
   getBlogApiV1BlogPaperIdGet,
   getMyPdfApiV1PdfsPdfIdGet,
 } from '~/api/sdk.gen'
 import { BlogPostView } from '~/components/blog/blog-post-view'
+import { renderPdfBlogMarkdown } from '~/lib/pdf-blog-markdown'
 import type { Route } from './+types/blog.pdf.$paperId'
 
 // PDF記事（非公開）用ルート。バックエンドはオーナーの Bearer トークン付き
@@ -24,7 +24,7 @@ export async function clientLoader({
       status: error ? 404 : 500,
     })
   const [contentHtml, { data: original }] = await Promise.all([
-    markdownToHtml(data.content),
+    renderPdfBlogMarkdown(data.content),
     getMyPdfApiV1PdfsPdfIdGet({
       path: { pdf_id: params.paperId },
       signal: request.signal,
