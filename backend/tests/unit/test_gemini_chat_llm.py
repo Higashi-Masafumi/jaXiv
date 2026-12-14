@@ -124,13 +124,13 @@ def test_vertex_chat_replays_original_tool_parts(monkeypatch: pytest.MonkeyPatch
 def test_final_answer_keeps_tool_declarations_and_disables_calls(
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	requests: list[types.GenerateContentConfig] = []
+	requests: list[tuple[list[types.Content], types.GenerateContentConfig]] = []
 
 	async def generate(
 		model: str, contents: list[types.Content], config: types.GenerateContentConfig
 	) -> AsyncIterator[types.GenerateContentResponse]:
-		del model, contents
-		requests.append(config)
+		del model
+		requests.append((contents, config))
 
 		async def chunks() -> AsyncIterator[types.GenerateContentResponse]:
 			yield types.GenerateContentResponse(
@@ -170,7 +170,13 @@ def test_final_answer_keeps_tool_declarations_and_disables_calls(
 		assert events == [LLMTextDelta(text='Source-backed answer')]
 
 	asyncio.run(run())
-	config = requests[0]
+	contents, config = requests[0]
+	assert [
+		(content.role, [part.text for part in content.parts or []]) for content in contents
+	] == [
+		('user', ['Question']),
+		('user', [GeminiChatLLM.FINAL_ANSWER_INSTRUCTION]),
+	]
 	assert config.tool_config == types.ToolConfig(
 		function_calling_config=types.FunctionCallingConfig(
 			mode=types.FunctionCallingConfigMode.NONE
