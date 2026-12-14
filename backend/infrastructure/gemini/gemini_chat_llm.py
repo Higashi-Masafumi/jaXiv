@@ -2,6 +2,7 @@ import uuid
 from collections.abc import AsyncIterator
 from logging import getLogger
 from time import perf_counter
+from typing import ClassVar
 
 from google import genai
 from google.genai import types
@@ -18,6 +19,13 @@ from infrastructure.gemini.config import get_gemini_config
 
 
 class GeminiChatLLM(IChatLLMGateway):
+	# 検索を何度か繰り返した後は、関数呼び出しを禁止しても Gemini 3 が検索を返し続ける。
+	# 最後に回答だけを求める指示を足すと本文を返す。会話履歴には保存しない。
+	FINAL_ANSWER_INSTRUCTION: ClassVar[str] = (
+		'検索は完了しました。これ以上ツールは使わず、ここまでの検索結果だけを根拠に、'
+		'システム指示の書式（引用の書き方を含む）に従って最初の質問へ回答してください。'
+	)
+
 	def __init__(self) -> None:
 		config = get_gemini_config()
 		self._config = config
@@ -115,6 +123,12 @@ class GeminiChatLLM(IChatLLMGateway):
 			if tools and not allow_function_calls
 			else None
 		)
+		if tool_config is not None:
+			contents.append(
+				types.Content(
+					role='user', parts=[types.Part.from_text(text=self.FINAL_ANSWER_INSTRUCTION)]
+				)
+			)
 
 		started_at = perf_counter()
 		usage = None
