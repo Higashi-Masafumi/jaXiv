@@ -173,7 +173,7 @@ async def rag_search_text(
 	response.headers['Cache-Control'] = 'private, no-store'
 	result = await use_case.execute(
 		paper_id=paper_id,
-		query=body.query,
+		queries=[body.query],
 		limit=body.limit,
 		reader=reader,
 	)
@@ -191,7 +191,7 @@ async def rag_search_image(
 	response.headers['Cache-Control'] = 'private, no-store'
 	result = await use_case.execute(
 		paper_id=paper_id,
-		query=body.query,
+		queries=[body.query],
 		limit=body.limit,
 		reader=reader,
 	)

@@ -180,7 +180,11 @@ function ToolUseView({
   state: ToolUseState
 }) {
   const [open, setOpen] = useState(false)
-  const query = (block.input?.query as string | undefined) ?? ''
+  // 保存済みの会話には、検索を 1 クエリずつ受けていた頃の query が残っている。
+  const { queries, query: legacyQuery } = block.input ?? {}
+  const query = (Array.isArray(queries) ? queries : [legacyQuery])
+    .filter((item): item is string => typeof item === 'string')
+    .join(' / ')
 
   const stateIcon =
     state === 'executing' ? (

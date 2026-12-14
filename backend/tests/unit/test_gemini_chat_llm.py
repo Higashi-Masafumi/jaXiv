@@ -133,11 +133,20 @@ def test_final_answer_keeps_tool_declarations_and_disables_calls(
 		requests.append((contents, config))
 
 		async def chunks() -> AsyncIterator[types.GenerateContentResponse]:
+			# Gemini 3 は NONE を指定しても関数呼び出しを返すことがある。
 			yield types.GenerateContentResponse(
 				candidates=[
 					types.Candidate(
 						content=types.Content(
-							role='model', parts=[types.Part(text='Source-backed answer')]
+							role='model',
+							parts=[
+								types.Part(
+									function_call=types.FunctionCall(
+										id='ignored', name='textSearch', args={'queries': ['x']}
+									)
+								),
+								types.Part(text='Source-backed answer'),
+							],
 						)
 					)
 				]
