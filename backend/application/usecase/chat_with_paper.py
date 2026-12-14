@@ -9,6 +9,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from logging import getLogger
+from typing import ClassVar
 
 from application.chat_events import (
 	BlockDeltaEvent,
@@ -45,31 +46,48 @@ from .rag_search_text import RagSearchTextUseCase
 SYSTEM_PROMPT = """\
 あなたは論文の内容についての質問に答えるアシスタントです。
 論文内容を検索するツールを使用して事実に基づいた正確な回答を行なってください。
-回答はマークダウン形式で記述してください。
-今回の質問のツール結果を根拠に述べた箇所の直後に、対応する項目の citation_id を
-[原文](#cite-識別子) の形式で引用してください。識別子は結果の値をそのまま使い、
-検索結果にない出典やページを作らないでください。
-数式はKaTeX形式（ブロック数式は $$...$$ 、インライン数式は $...$ ）で記述してください。
+
+検索ツールの使い方:
+- 検索は埋め込みによる意味検索です。引用符・OR・ページ番号などの検索演算子は効かないので、探したい内容を英語の自然な文で書いてください。
+- 回答に必要な観点を最初に洗い出し、観点ごとの検索を 1 回の応答でまとめて呼び出してください。
+- 検索結果で答えられるなら、追加の検索をせずに回答してください。追加の検索は、結果に答えがないときに言い換えて 1 回だけ行ってください。
+- それでも見つからない内容は、論文中に記載が見つからなかったと書いて回答してください。
+
+回答の書き方:
+- マークダウン形式で記述してください。
+- 今回の質問のツール結果を根拠に述べた箇所の直後に、対応する項目の citation_id を [原文](#cite-識別子) の形式で引用してください。
+  例: citation_id が 0123456789abcdef0123456789abcdef なら [原文](#cite-0123456789abcdef0123456789abcdef)
+- 1 つのリンクには識別子を 1 つだけ書き、根拠が複数あるときはリンクを並べてください。識別子は結果の値をそのまま使い、この形式以外で出典を示さないでください。
+- 検索結果にない出典やページを作らないでください。
+- 数式はKaTeX形式（ブロック数式は $$...$$ 、インライン数式は $...$ ）で記述してください。
 """
+
+# 観点ごとのクエリを 1 回の呼び出しでまとめて受け取る。1 クエリずつだと
+# LLM が言い換えて検索を繰り返し、ラウンドの上限まで回答しなくなるため。
+SEARCH_QUERIES_PARAMETERS = {
+	'type': 'object',
+	'properties': {
+		'queries': {
+			'type': 'array',
+			'items': {'type': 'string'},
+			'description': '検索クエリ（自然言語）。観点ごとに 1 つ',
+		}
+	},
+	'required': ['queries'],
+}
 
 RAG_TOOLS: list[ToolDefinition] = [
 	ToolDefinition(
 		name='textSearch',
-		description='論文本文チャンクの意味的検索。要約・定義・手法の説明などテキストに関する質問に使う。queryは英語で指定する。',
-		parameters={
-			'type': 'object',
-			'properties': {'query': {'type': 'string', 'description': '検索クエリ（自然言語）'}},
-			'required': ['query'],
-		},
+		description='論文本文チャンクの意味的検索。要約・定義・手法の説明などテキストに関する質問に使う。'
+		'queriesは英語で、観点ごとに分けて複数指定できる。',
+		parameters=SEARCH_QUERIES_PARAMETERS,
 	),
 	ToolDefinition(
 		name='imageSearch',
-		description='図・画像に関連する検索。近い図のキャプションと原文ページを返す。図やスクリーンショットの話題に使う。queryは英語で指定する。',
-		parameters={
-			'type': 'object',
-			'properties': {'query': {'type': 'string', 'description': '検索クエリ（自然言語）'}},
-			'required': ['query'],
-		},
+		description='図・画像に関連する検索。近い図のキャプションと原文ページを返す。図やスクリーンショットの話題に使う。'
+		'queriesは英語で、観点ごとに分けて複数指定できる。',
+		parameters=SEARCH_QUERIES_PARAMETERS,
 	),
 ]
 
@@ -78,6 +96,9 @@ MAX_CONVERSATION_TURNS = 10
 
 
 class ChatWithPaperUseCase:
+	# 1 クエリあたりの件数。少ないと Gemini が言い換えて検索を繰り返す。
+	SEARCH_RESULTS_PER_QUERY: ClassVar[int] = 8
+
 	def __init__(
 		self,
 		llm: IChatLLMGateway,
@@ -127,9 +148,10 @@ class ChatWithPaperUseCase:
 				thread.messages.append(user_message)
 
 				block_index = 0
-				final_text = ''
 
-				for _ in range(MAX_TOOL_ROUNDS):
+				for round_index in range(MAX_TOOL_ROUNDS + 1):
+					# 検索が上限に達したら、関数呼び出しを禁止してここまでの結果で回答させる。
+					allow_function_calls = round_index < MAX_TOOL_ROUNDS
 					assistant_id = str(uuid.uuid4())
 					yield MessageStartEvent(message_id=assistant_id, role='assistant')
 
@@ -150,7 +172,9 @@ class ChatWithPaperUseCase:
 						else 0
 					)
 					context = thread.messages[cut_at:]
-					async for event in self._llm.stream(context, RAG_TOOLS, SYSTEM_PROMPT):
+					async for event in self._llm.stream(
+						context, RAG_TOOLS, SYSTEM_PROMPT, allow_function_calls=allow_function_calls
+					):
 						if isinstance(event, LLMTextDelta):
 							iteration_text += event.text
 							yield BlockDeltaEvent(
@@ -177,7 +201,6 @@ class ChatWithPaperUseCase:
 						)
 
 					if not tool_uses:
-						final_text = iteration_text
 						break
 
 					tool_result_blocks: list[ContentBlock] = []
@@ -185,10 +208,13 @@ class ChatWithPaperUseCase:
 					yield MessageStartEvent(message_id=tool_user_id, role='user')
 					unknown_tool = False
 					for tu in tool_uses:
-						query = tu.input.get('query', '')
+						queries = tu.input.get('queries', [])
 						if tu.name == 'textSearch':
 							text_result = await self._rag_text.execute(
-								paper_id, query, reader=auth_user.user_id
+								paper_id,
+								queries,
+								reader=auth_user.user_id,
+								limit=self.SEARCH_RESULTS_PER_QUERY,
 							)
 							result_content = {
 								'chunks': [
@@ -198,7 +224,10 @@ class ChatWithPaperUseCase:
 							}
 						elif tu.name == 'imageSearch':
 							image_result = await self._rag_image.execute(
-								paper_id, query, reader=auth_user.user_id
+								paper_id,
+								queries,
+								reader=auth_user.user_id,
+								limit=self.SEARCH_RESULTS_PER_QUERY,
 							)
 							result_content = {
 								'items': [
@@ -230,43 +259,6 @@ class ChatWithPaperUseCase:
 						)
 					if unknown_tool:
 						break
-
-				# ツールを外して生成すると Gemini 3 が本文を返さない。
-				# 同じ宣言のまま、この呼び出しでは関数呼び出しを禁止して回答をまとめる。
-				if not final_text:
-					assistant_id = str(uuid.uuid4())
-					yield MessageStartEvent(message_id=assistant_id, role='assistant')
-					yield BlockStartEvent(index=block_index, block=TextBlock(text=''))
-					closing_text = ''
-					user_turn_idx = [
-						i
-						for i, m in enumerate(thread.messages)
-						if m.role == 'user' and any(isinstance(b, TextBlock) for b in m.content)
-					]
-					cut_at = (
-						user_turn_idx[-MAX_CONVERSATION_TURNS]
-						if len(user_turn_idx) > MAX_CONVERSATION_TURNS
-						else 0
-					)
-					context = thread.messages[cut_at:]
-					async for event in self._llm.stream(
-						context, RAG_TOOLS, SYSTEM_PROMPT, allow_function_calls=False
-					):
-						if isinstance(event, LLMTextDelta):
-							closing_text += event.text
-							yield BlockDeltaEvent(
-								index=block_index, delta=TextDelta(text=event.text)
-							)
-					yield BlockStopEvent(index=block_index)
-					block_index += 1
-					if closing_text:
-						thread.messages.append(
-							ChatMessage(
-								id=assistant_id,
-								role='assistant',
-								content=[TextBlock(text=closing_text)],
-							)
-						)
 
 				thread.updated_at = datetime.now(UTC)
 				await repo.update(thread)

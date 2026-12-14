@@ -170,6 +170,10 @@ class GeminiChatLLM(IChatLLMGateway):
 								and part.thought_signature is None
 							):
 								continue
+							# NONE を指定しても Gemini 3 は関数呼び出しを返すことがある。
+							# 呼び出しを禁止した生成では、本文だけを返す。
+							if part.function_call is not None and not allow_function_calls:
+								continue
 							response_parts.append(part)
 							if part.function_call is not None:
 								call_id = part.function_call.id

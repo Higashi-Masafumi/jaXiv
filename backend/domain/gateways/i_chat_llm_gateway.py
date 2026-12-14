@@ -45,4 +45,6 @@ class IChatLLMGateway(ABC):
 		system_prompt: str,
 		*,
 		allow_function_calls: bool = True,
-	) -> AsyncIterator[LLMStreamEvent]: ...
+	) -> AsyncIterator[LLMStreamEvent]:
+		"""allow_function_calls が False のときは、ツール結果だけを根拠に本文を返し、LLMToolUse を返さない。"""
+		...
