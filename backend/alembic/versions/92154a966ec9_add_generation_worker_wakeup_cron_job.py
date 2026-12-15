@@ -30,10 +30,13 @@ CLIENT_ROLES = 'PUBLIC, anon, authenticated'
 BASE_URL_SECRET = 'generation_worker_base_url'
 TOKEN_SECRET = 'generation_worker_token'
 RUN_PATH = '/api/v1/internal/generation-worker/runs'
-# pg_net waits for the run's answer as long as Cloud Run's 60-minute request timeout. With
-# request-based billing Cloud Run allocates CPU only while a request is being processed, so the
-# request stays open for the whole run (whose time budget ends a minute earlier).
-RUN_REQUEST_TIMEOUT_MILLISECONDS = 60 * 60 * 1000
+# pg_net only wakes the worker: it gives up waiting after 30 s, long enough for a cold start to
+# take the request. The run goes on after that, because Cloud Run counts a request as being
+# processed, and keeps its CPU allocated, until the container answers, even once the caller has
+# hung up (measured on Cloud Run: a 5-minute run whose caller left after 5 s kept full CPU and
+# was logged as 200 after 300 s). Waiting longer would stall pg_net, whose background worker
+# takes no further requests, and holds a transaction open, while any request is in flight.
+WAKE_REQUEST_TIMEOUT_MILLISECONDS = 30 * 1000
 # pg_cron installs only in, and runs jobs from, the database named by cron.database_name
 # (`postgres` on Supabase); it refuses any other, such as the integration tests' throwaway
 # databases. The job is registered there only.
@@ -68,7 +71,7 @@ def upgrade() -> None:
 			RETURN net.http_post(
 				url := base_url || '{RUN_PATH}',
 				headers := jsonb_build_object('Authorization', 'Bearer ' || token),
-				timeout_milliseconds := {RUN_REQUEST_TIMEOUT_MILLISECONDS}
+				timeout_milliseconds := {WAKE_REQUEST_TIMEOUT_MILLISECONDS}
 			);
 		END;
 		$$

@@ -39,9 +39,8 @@ DB_CONTAINER = 'supabase_db_jaxiv'
 WORKER_CONTAINER = 'jaxiv-worker'
 # One full pg_cron period, plus the time the run and pg_net take to answer.
 TICK_WAIT_SECONDS = 90
-# Longer than pg_net's default request timeout (5 s).
-LONG_RUN_SECONDS = 8
 DRAINED_ONE = {'processed_messages': 1, 'stop_reason': 'queue_empty'}
+DRAINED_NONE = {'processed_messages': 0, 'stop_reason': 'queue_empty'}
 
 
 def _fetch(db: PgConnection, sql: str, params: tuple = ()) -> list[tuple]:
@@ -278,37 +277,29 @@ def test_tick_with_a_ready_message_calls_the_compose_worker_with_the_token(
 
 # endregion
 
-# region pg_net and runs longer than its wait
+# region pg_net only wakes the worker
 
 
-def test_wakeup_keeps_waiting_while_the_run_outlasts_pg_net_default_timeout(
+def test_wakeup_frees_pg_net_while_the_run_goes_on(
 	stack_db: PgConnection, cron_paused: None, held_generation: HeldGeneration
 ) -> None:
-	started = time.monotonic()
-	request_id = _scalar(stack_db, f'SELECT {WAKEUP}')
-	time.sleep(LONG_RUN_SECONDS)
-	held_generation.release()
-
-	status, timed_out, content = _wait_for_response(stack_db, request_id)
-
-	assert (status, timed_out, json.loads(content)) == (200, False, DRAINED_ONE)
-	assert time.monotonic() - started >= LONG_RUN_SECONDS
-
-
-def test_run_goes_on_after_pg_net_stops_waiting(
-	stack_db: PgConnection, cron_paused: None, held_generation: HeldGeneration
-) -> None:
-	# The wake-up's own request, sent with a 2-second wait instead of the run's whole length.
-	request_id = _scalar(
+	"""pg_net's worker takes no new request while one is in flight, so the wake-up must not
+	wait for the run: its request ends after 30 s, and the run goes on without a caller."""
+	wakeup = _scalar(stack_db, f'SELECT {WAKEUP}')
+	time.sleep(2)
+	# Queued behind the wake-up: a second run, which finds the message already taken.
+	other = _scalar(
 		stack_db,
 		'SELECT net.http_post('
 		"url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'generation_worker_base_url') || %s,"
-		" headers := jsonb_build_object('Authorization', 'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'generation_worker_token')),"
-		' timeout_milliseconds := 2000)',
+		" headers := jsonb_build_object('Authorization', 'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'generation_worker_token')))",
 		(RUN_PATH,),
 	)
-	status, timed_out, _ = _wait_for_response(stack_db, request_id)
-	assert (status, timed_out) == (None, True)
+
+	# Both are answered while the first run still waits on the held job.
+	assert _wait_for_response(stack_db, wakeup)[:2] == (None, True)
+	status, timed_out, content = _wait_for_response(stack_db, other)
+	assert (status, timed_out, json.loads(content)) == (200, False, DRAINED_NONE)
 
 	held_generation.release()
 

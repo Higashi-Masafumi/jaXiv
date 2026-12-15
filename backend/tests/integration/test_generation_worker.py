@@ -1054,14 +1054,14 @@ def test_wakeup_requests_one_authorized_run_while_messages_are_ready(
 
 	assert _request_run(db) is not None
 
-	# One run drains every message; pg_net waits for it as long as Cloud Run's request timeout.
+	# One run drains every message. pg_net only wakes it: it stops waiting after 30 s.
 	assert _queued_requests(db) == [
 		(
 			'POST',
 			f'{WORKER_BASE_URL}{RUN_PATH}',
 			# pg_net adds the content type of its default `{}` body.
 			{'Content-Type': 'application/json', 'Authorization': f'Bearer {WORKER_TOKEN}'},
-			3_600_000,
+			30_000,
 		)
 	]
 	with db.cursor() as cur:
