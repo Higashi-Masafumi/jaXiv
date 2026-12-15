@@ -21,7 +21,8 @@ resource "google_project_service" "required_apis" {
     "secretmanager.googleapis.com",
     "artifactregistry.googleapis.com",
     "iam.googleapis.com",
-    "aiplatform.googleapis.com"
+    "aiplatform.googleapis.com",
+    "billingbudgets.googleapis.com"
   ])
 
   service = each.key

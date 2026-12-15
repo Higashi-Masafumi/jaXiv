@@ -29,4 +29,9 @@ output "project_id" {
 output "region" {
   description = "GCP Region"
   value       = var.region
-} 
+}
+
+output "worker_url" {
+  description = "Generation worker URL, registered in Supabase Vault as generation_worker_base_url"
+  value       = google_cloud_run_v2_service.worker.uri
+}

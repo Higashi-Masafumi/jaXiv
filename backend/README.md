@@ -191,8 +191,8 @@ Vault には次のキーを登録します。値がないと、配信できる�
 同じ値を、受ける側（Cloud Run）と送る側（Supabase）の両方に登録します。
 
 1. 値を作る: `openssl rand -hex 32`
-2. Cloud Run: Secret Manager のシークレットに登録し、ワーカーの環境変数 `GENERATION_WORKER_TOKEN` として渡す
-3. Supabase: ダッシュボードの Vault 画面で、同じ値を `generation_worker_token` として登録する。`generation_worker_base_url` も同じ画面で登録する
+2. Cloud Run: Secret Manager の `jaxiv-generation-worker-token` にバージョンとして追加する（手順は `terraform/README.md`）。Terraform がワーカーの環境変数 `GENERATION_WORKER_TOKEN` として渡す
+3. Supabase: ダッシュボードの Vault 画面で、同じ値を `generation_worker_token` として登録する。`generation_worker_base_url` には `terraform output -raw worker_url` の URL を同じ画面で登録する
 
 値はリポジトリ・ログ・Terraform の変数・マイグレーションに置きません。SQL エディタで登録するとクエリの文面に値が残るので、ダッシュボードの画面から登録します。値を変えるときは、Secret Manager と Vault の両方を更新します。
 

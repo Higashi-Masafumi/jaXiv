@@ -69,4 +69,17 @@ removed {
   lifecycle {
     destroy = false
   }
-} 
+}
+
+# Shared token that Supabase pg_cron sends to start a generation worker run (#136). Its value is
+# added outside Terraform, and the same value is registered in Supabase Vault as
+# generation_worker_token (backend/README.md).
+resource "google_secret_manager_secret" "generation_worker_token" {
+  secret_id = "${var.app_name}-generation-worker-token"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required_apis]
+}

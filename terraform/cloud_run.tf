@@ -34,6 +34,9 @@ locals {
     STRIPE_WEBHOOK_SECRET = "jaxiv-backend-stripe-webhook-secret"
     RESEND_API_KEY        = "jaxiv-backend-resend-api-key"
   }
+  worker_secrets = merge(local.backend_secrets, {
+    GENERATION_WORKER_TOKEN = google_secret_manager_secret.generation_worker_token.secret_id
+  })
 }
 
 resource "google_secret_manager_secret_iam_member" "backend" {
@@ -112,6 +115,92 @@ resource "google_cloud_run_v2_service_iam_member" "backend_invoker" {
 
   name     = google_cloud_run_v2_service.backend.name
   location = google_cloud_run_v2_service.backend.location
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+resource "google_secret_manager_secret_iam_member" "generation_worker_token" {
+  secret_id = google_secret_manager_secret.generation_worker_token.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.backend.email}"
+}
+
+# The generation worker (#135): the backend image started as `worker:app`. Supabase pg_cron
+# wakes it over HTTP with the shared token (#136); each run lasts until the queue is empty or its
+# time budget, a minute short of the request timeout, ends. With request-based billing and no
+# minimum instance it costs nothing while idle.
+resource "google_cloud_run_v2_service" "worker" {
+  name     = "${var.app_name}-worker"
+  location = var.region
+
+  template {
+    service_account                  = google_service_account.backend.email
+    timeout                          = "3600s"
+    max_instance_request_concurrency = 1
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 1
+    }
+
+    containers {
+      image   = var.backend_image
+      command = ["uv"]
+      args    = ["run", "--extra", "layout-translation", "uvicorn", "worker:app", "--host", "0.0.0.0", "--port", "8080"]
+
+      ports {
+        container_port = 8080
+      }
+
+      resources {
+        limits = {
+          cpu    = "2"
+          memory = "4Gi"
+        }
+        # Request-based billing: CPU is allocated only while a request is being processed.
+        cpu_idle = true
+      }
+
+      dynamic "env" {
+        for_each = local.backend_environment
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.worker_secrets
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = lookup(local.backend_secret_versions, env.key, "1")
+            }
+          }
+        }
+      }
+    }
+  }
+
+  # Cloud Build updates the image, as for the backend.
+  lifecycle {
+    ignore_changes = [template[0].containers[0].image, scaling]
+  }
+
+  depends_on = [
+    google_project_service.required_apis,
+    google_secret_manager_secret_iam_member.backend,
+    google_secret_manager_secret_iam_member.generation_worker_token,
+    google_project_iam_member.backend_vertex_ai,
+  ]
+}
+
+# pg_net calls the worker without Google credentials; the worker checks the shared token.
+resource "google_cloud_run_v2_service_iam_member" "worker_invoker" {
+  name     = google_cloud_run_v2_service.worker.name
+  location = google_cloud_run_v2_service.worker.location
   role     = "roles/run.invoker"
   member   = "allUsers"
 }
