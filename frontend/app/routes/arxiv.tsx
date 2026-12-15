@@ -206,7 +206,15 @@ export default function Arxiv({ loaderData }: Route.ComponentProps) {
             </ul>
           }
         >
-          <Await resolve={loaderData.recent} errorElement={null}>
+          {/* A falsy errorElement would hand the error to the route, replacing the whole page. */}
+          <Await
+            resolve={loaderData.recent}
+            errorElement={
+              <p className="text-sm text-muted-foreground">
+                最近のブログを読み込めませんでした。時間をおいて再読み込みしてください。
+              </p>
+            }
+          >
             {items =>
               items.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-border px-6 py-12 text-center">

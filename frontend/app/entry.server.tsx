@@ -3,6 +3,11 @@ import { ServerRouter } from 'react-router'
 import { isbot } from 'isbot'
 import { renderToReadableStream } from 'react-dom/server'
 
+// How long deferred loader data (such as the home page's recent blogs) may take before React
+// Router gives up on it. The API on Cloud Run scales to zero and needs up to about 40 s to start
+// again, far past the default of 4,950 ms.
+export const streamTimeout = 45_000
+
 export default async function handleRequest(
   request: Request,
   responseStatusCode: number,
