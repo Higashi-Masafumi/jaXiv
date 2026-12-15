@@ -1,5 +1,5 @@
 """Generation worker: redelivery, retries and committing results exactly once (#116),
-run as an HTTP service that drains the queue (#135)."""
+run as an HTTP service that drains the queue (#135), woken up by Supabase pg_cron (#136)."""
 
 import asyncio
 import json
@@ -19,8 +19,11 @@ import psycopg2
 import pytest
 import uvicorn
 import yaml
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from psycopg2 import errors
 from psycopg2.extensions import connection as PgConnection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -48,13 +51,16 @@ from infrastructure.postgres.repositories import PostgresGenerationJobRepository
 from infrastructure.s3 import S3UploadedPdfStorageRepository
 from infrastructure.s3.config import S3StorageConfig
 from tests import pdf_samples
-from tests.integration.conftest import CurrentUser
+from tests.integration.conftest import ALEMBIC_INI_PATH, CurrentUser
 from worker import app as worker_app
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKER_TOKEN = 'test-generation-worker-token'
 RUN_PATH = '/api/v1/internal/generation-worker/runs'
 AUTHORIZED = {'Authorization': f'Bearer {WORKER_TOKEN}'}
+WORKER_BASE_URL = 'http://generation-worker.test'
+WAKEUP = 'generation_worker.request_run_if_messages_ready()'
+REVISION_BEFORE_WAKEUP = 'd1de354bc9e5'
 
 
 class FakeHandler(IGenerationHandler):
@@ -988,3 +994,237 @@ def test_legacy_pdf_and_queue_admission_share_capacity_during_worker_retry(
 	assert _job(db, job_id)[:3] == ('succeeded', 2, 100)
 	assert _count(db, 'SELECT count(*) FROM generation_jobs') == 1
 	assert pdf_api.get('/api/v1/blog/my/generation-count').json()['monthly'] == 10
+
+
+# region S1-S3 (#136): wake-up from Supabase pg_cron
+# pg_net's background worker serves only the `postgres` database, so in these throwaway databases
+# a request the wake-up makes stays in net.http_request_queue: the tests read what it would send.
+# The local-stack tests (tests/local_stack) check the actual 1-minute ticks and HTTP calls.
+
+
+def _register_worker_secrets(db: PgConnection, base_url: str = WORKER_BASE_URL) -> None:
+	with db.cursor() as cur:
+		cur.execute("SELECT vault.create_secret(%s, 'generation_worker_base_url')", (base_url,))
+		cur.execute("SELECT vault.create_secret(%s, 'generation_worker_token')", (WORKER_TOKEN,))
+
+
+def _request_run(db: PgConnection) -> int | None:
+	"""Run the wake-up as a pg_cron tick does; the pg_net request ID, if it made one."""
+	with db.cursor() as cur:
+		cur.execute(f'SELECT {WAKEUP}')
+		row = cur.fetchone()
+	return row[0] if row is not None else None
+
+
+def _queued_requests(db: PgConnection) -> list[tuple]:
+	with db.cursor() as cur:
+		cur.execute(
+			'SELECT method, url, headers, timeout_milliseconds FROM net.http_request_queue'
+			' ORDER BY id'
+		)
+		return cur.fetchall()
+
+
+def _generation_data(db: PgConnection) -> tuple[int, ...]:
+	return tuple(
+		_count(db, f'SELECT count(*) FROM {table}')
+		for table in (
+			'pgmq.q_generation',
+			'documents',
+			'generation_jobs',
+			'blog_posts',
+			'translated_documents',
+		)
+	)
+
+
+def test_wakeup_on_an_empty_queue_requests_no_run(pdf_api: TestClient, db: PgConnection) -> None:
+	_register_worker_secrets(db)
+
+	assert _request_run(db) is None
+	assert _queued_requests(db) == []
+
+
+def test_wakeup_requests_one_authorized_run_while_messages_are_ready(
+	pdf_api: TestClient, db: PgConnection
+) -> None:
+	_accept(pdf_api)
+	_accept(pdf_api)
+	_register_worker_secrets(db)
+
+	assert _request_run(db) is not None
+
+	# One run drains every message; pg_net waits for it as long as Cloud Run's request timeout.
+	assert _queued_requests(db) == [
+		(
+			'POST',
+			f'{WORKER_BASE_URL}{RUN_PATH}',
+			# pg_net adds the content type of its default `{}` body.
+			{'Content-Type': 'application/json', 'Authorization': f'Bearer {WORKER_TOKEN}'},
+			3_600_000,
+		)
+	]
+	with db.cursor() as cur:
+		cur.execute(f"SELECT pg_get_functiondef('{WAKEUP}'::regprocedure)")
+		row = cur.fetchone()
+	assert row is not None
+	assert WORKER_TOKEN not in row[0]
+
+
+def test_wakeup_skips_messages_hidden_by_a_running_attempt_or_a_retry_delay(
+	pdf_api: TestClient, db: PgConnection
+) -> None:
+	_accept(pdf_api)
+	_register_worker_secrets(db)
+	with db.cursor() as cur:
+		cur.execute("SELECT pgmq.set_vt('generation', msg_id, 30) FROM pgmq.q_generation")
+
+	assert _request_run(db) is None
+
+	with db.cursor() as cur:
+		cur.execute("SELECT pgmq.set_vt('generation', msg_id, 0) FROM pgmq.q_generation")
+
+	assert _request_run(db) is not None
+	assert len(_queued_requests(db)) == 1
+
+
+def test_wakeup_without_its_vault_secrets_fails_and_sends_nothing(
+	pdf_api: TestClient, db: PgConnection
+) -> None:
+	_accept(pdf_api)
+
+	with pytest.raises(errors.NoDataFound):
+		_request_run(db)
+	assert _queued_requests(db) == []
+
+
+@pytest.mark.parametrize('role', ['anon', 'authenticated'])
+def test_client_roles_cannot_reach_the_wakeup(db: PgConnection, role: str) -> None:
+	with db.cursor() as cur:
+		cur.execute(
+			"SELECT has_schema_privilege(%s, 'generation_worker', 'USAGE'),"
+			' has_function_privilege(%s, %s, %s)',
+			(role, role, WAKEUP, 'EXECUTE'),
+		)
+		assert cur.fetchone() == (False, False)
+		cur.execute(f'SET ROLE {role}')
+		with pytest.raises(errors.InsufficientPrivilege):
+			cur.execute(f'SELECT {WAKEUP}')
+		cur.execute('RESET ROLE')
+
+
+def test_downgrade_removes_the_wakeup_and_keeps_the_queue_and_generations(
+	pdf_api: TestClient, db: PgConnection, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+	_accept(pdf_api)
+	_accept(pdf_api)
+	assert asyncio.run(
+		_worker(session_factory, [FakeHandler(GenerationKind.BLOG)]).process_next_message()
+	)
+	kept = _generation_data(db)
+	# Queued messages, documents, jobs, blog posts, translations.
+	assert kept == (1, 2, 2, 1, 0)
+	config = Config(str(ALEMBIC_INI_PATH))
+
+	command.downgrade(config, REVISION_BEFORE_WAKEUP)
+
+	assert _count(db, "SELECT count(*) FROM pg_namespace WHERE nspname = 'generation_worker'") == 0
+	assert _generation_data(db) == kept
+
+	command.upgrade(config, 'head')
+	_register_worker_secrets(db)
+
+	assert _request_run(db) is not None
+	assert _generation_data(db) == kept
+
+
+def test_applying_the_wakeup_again_keeps_one_definition(
+	pdf_api: TestClient, db: PgConnection
+) -> None:
+	_accept(pdf_api)
+	kept = _generation_data(db)
+	config = Config(str(ALEMBIC_INI_PATH))
+
+	# The revision runs once more over the objects it created.
+	command.stamp(config, REVISION_BEFORE_WAKEUP)
+	command.upgrade(config, 'head')
+
+	assert (
+		_count(
+			db,
+			"SELECT count(*) FROM pg_proc WHERE proname = 'request_run_if_messages_ready'"
+			" AND pronamespace = 'generation_worker'::regnamespace",
+		)
+		== 1
+	)
+	assert _generation_data(db) == kept
+	with db.cursor() as cur:
+		cur.execute('SELECT has_function_privilege(%s, %s, %s)', ('anon', WAKEUP, 'EXECUTE'))
+		assert cur.fetchone() == (False,)
+
+
+def test_overlapping_wakeups_commit_the_generation_once(
+	pdf_api: TestClient,
+	db: PgConnection,
+	session_factory: async_sessionmaker[AsyncSession],
+	worker_service: WorkerServiceSetup,
+) -> None:
+	_, generation_id = _accept(pdf_api)
+	first_handler = FakeHandler(GenerationKind.BLOG)
+	first_handler.block = True
+	second_handler = FakeHandler(GenerationKind.BLOG)
+	worker_service.use_case = _worker(
+		session_factory,
+		[first_handler],
+		visibility_timeout=timedelta(seconds=30),
+		visibility_extension_interval=timedelta(seconds=10),
+	)
+	listener = socket.socket()
+	listener.bind(('127.0.0.1', 0))
+	_register_worker_secrets(db, base_url=f'http://127.0.0.1:{listener.getsockname()[1]}')
+
+	async def scenario() -> tuple[httpx.Response, httpx.Response]:
+		server = uvicorn.Server(uvicorn.Config(worker_app, log_level='warning'))
+		serving = asyncio.create_task(server.serve(sockets=[listener]))
+		while not server.started:
+			await asyncio.sleep(0.05)
+		async with httpx.AsyncClient(timeout=None) as client:
+
+			async def deliver(request_id: int | None) -> httpx.Response:
+				"""Send a wake-up's queued request as pg_net would."""
+				with db.cursor() as cur:
+					cur.execute(
+						'SELECT url, headers FROM net.http_request_queue WHERE id = %s',
+						(request_id,),
+					)
+					row = cur.fetchone()
+				assert row is not None
+				return await client.post(row[0], headers=row[1])
+
+			first_run = asyncio.create_task(deliver(_request_run(db)))
+			await first_handler.started.wait()
+			# The next tick: the running attempt keeps its message hidden, so no run is requested.
+			assert _request_run(db) is None
+			# The attempt's hold lapses, as when its run is cut off, and a tick starts a second run
+			# that takes the job over while the first is still generating.
+			with db.cursor() as cur:
+				cur.execute("SELECT pgmq.set_vt('generation', msg_id, 0) FROM pgmq.q_generation")
+			worker_service.use_case = _worker(session_factory, [second_handler])
+			second = await deliver(_request_run(db))
+			first_handler.release.set()
+			first = await first_run
+		server.should_exit = True
+		await serving
+		return first, second
+
+	first, second = asyncio.run(scenario())
+
+	assert first.status_code == second.status_code == 200
+	assert (first_handler.attempts, second_handler.attempts) == ([1], [2])
+	assert _job(db, generation_id)[:3] == ('succeeded', 2, 100)
+	assert _count(db, 'SELECT count(*) FROM blog_posts') == 1
+	assert _count(db, "SELECT count(*) FROM blog_posts WHERE content LIKE '%attempt 2'") == 1
+	assert _queue_length(db) == 0
+
+
+# endregion

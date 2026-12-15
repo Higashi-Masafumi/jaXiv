@@ -63,3 +63,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = [
+    "local_stack: runs against the developer's running local stack (the Supabase `postgres` database and the Docker Compose worker); select it with `-m local_stack`",
+]
+addopts = ["-m", "not local_stack"]

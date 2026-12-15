@@ -151,6 +151,8 @@ services:
   # 起動エンドポイントを呼ぶと、PGMQ の generation キューが空になるか持ち時間に達するまで処理する。
   # ホストからは http://localhost:8002/api/v1/internal/generation-worker/runs に
   # `Authorization: Bearer <GENERATION_WORKER_TOKEN>` を付けて POST する。
+  # ローカルの Supabase の pg_cron も、配信できるメッセージがあれば毎分 http://host.docker.internal:8002 を呼ぶ
+  # （接続先とトークンは backend/ で `just register-local-worker-secrets` を実行して Vault に登録する）。
   worker:
     container_name: jaxiv-worker
     build:
