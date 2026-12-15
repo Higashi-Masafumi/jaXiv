@@ -19,3 +19,7 @@ rollback:
 
 gen-migration name:
     uv run alembic revision --autogenerate -m "{{name}}"
+
+# ローカルの Supabase Vault に、pg_cron が Docker Compose のワーカーを呼ぶための接続先とトークンを登録する
+register-local-worker-secrets:
+    docker exec -i supabase_db_jaxiv psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/register_local_worker_secrets.sql

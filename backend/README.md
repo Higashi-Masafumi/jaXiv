@@ -108,6 +108,7 @@ Supabase Storage は R2 固有機能まで再現する完全なエミュレー�
 | `just rollback` | `alembic downgrade -1` |
 | `just gen-migration <name>` | `alembic revision --autogenerate -m "<name>"` でマイグレーションを生成 |
 | `just gen-oapi` | `scripts.generate_openapi` を実行して `openapi.json` を更新 |
+| `just register-local-worker-secrets` | ローカルの Supabase Vault に、定期起動が Docker Compose のワーカーを呼ぶための値を登録 |
 
 `just` のインストール例:
 
@@ -166,15 +167,34 @@ curl -X POST http://localhost:8080/api/v1/internal/generation-worker/runs \
 - 本番イメージ（`Dockerfile.render`）には翻訳用の依存（`layout-translation`）と BabelDOC のモデル・フォントを含めています。起動のたびに取得しません。
 - Docker Compose の `worker` はホストの 8002 番で待ち受けます。トークンはローカル専用の固定値 `local-generation-worker-token` です。
 
+### 定期起動（Supabase pg_cron）
+
+マイグレーション `92154a966ec9` が、次の定期起動を作ります。
+
+- `pg_cron` のジョブ `request-generation-worker-run` が、毎分 `generation_worker.request_run_if_messages_ready()` を実行します。ジョブは `postgres` DB にだけ登録します（`pg_cron` は `cron.database_name` の DB でしか動かないため。統合テストの使い捨て DB には登録しません）。
+- この関数は、`generation` キューにいま配信できるメッセージがあるときだけ、Vault の値を使って起動エンドポイントを `pg_net` で呼びます。処理中や再試行待ちのメッセージは不可視なので、それしかないときは呼びません。クライアントロール（`anon`・`authenticated`）からは使えません。
+- `pg_net` はワーカーを起こすだけで、応答は 30 秒しか待ちません（コールドスタートでリクエストが受け付けられるまでの分）。Cloud Run は、呼び出し元が切断した後も、コンテナが応答するまでリクエストを処理中として扱い、CPU を割り当て続けます（実機で確認済み）。`pg_net` のワーカーは、送信中のリクエストがある間は次のリクエストを取り出さず、トランザクションも開いたままにするので、長く待たせないようにしています。
+- Cloud Run は最大 1 台・同時 1 件なので、実行中に次の起動が来ると 429 で断られます。キューは実行中の起動が空になるまで処理するので、問題ありません。
+- 起動が重なっても、#116 の条件付き確定により結果は 1 回だけ確定します。
+
+Vault には次のキーを登録します。値がないと、配信できるメッセージがあるあいだ毎分のジョブが失敗し（`cron.job_run_details` に残る）、ワーカーは呼ばれません。
+
+| キー | 値 |
+| --- | --- |
+| `generation_worker_base_url` | ワーカーの URL（パスなし）。本番は Cloud Run サービスの URL、ローカルは `http://host.docker.internal:8002` |
+| `generation_worker_token` | 共有シークレット（[次の節](#共有シークレットの登録)） |
+
+ローカルでは `just register-local-worker-secrets` で、Docker Compose のワーカーを指す値を登録します（何度実行してもかまいません）。実際の定期起動を確かめるテストは `uv run pytest -m local_stack` で実行します。`supabase start` と `docker compose up` が必要で、開発用の `postgres` DB を使い、`pg_cron` の周期を待つので 1〜2 分かかります（既定の `pytest` では実行しません）。
+
 ### 共有シークレットの登録
 
 同じ値を、受ける側（Cloud Run）と送る側（Supabase）の両方に登録します。
 
 1. 値を作る: `openssl rand -hex 32`
 2. Cloud Run: Secret Manager のシークレットに登録し、ワーカーの環境変数 `GENERATION_WORKER_TOKEN` として渡す
-3. Supabase: 同じ値を Vault に登録する（`pg_cron` から読む。登録するキーは定期起動の設定に合わせる）
+3. Supabase: ダッシュボードの Vault 画面で、同じ値を `generation_worker_token` として登録する。`generation_worker_base_url` も同じ画面で登録する
 
-値はリポジトリ・ログ・Terraform の変数に置きません。
+値はリポジトリ・ログ・Terraform の変数・マイグレーションに置きません。SQL エディタで登録するとクエリの文面に値が残るので、ダッシュボードの画面から登録します。値を変えるときは、Secret Manager と Vault の両方を更新します。
 
 ## OpenAPI
 

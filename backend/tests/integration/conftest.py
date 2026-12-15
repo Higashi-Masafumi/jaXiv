@@ -55,10 +55,12 @@ LOCAL_SUPABASE_ADMIN_URL = f'postgresql://postgres:postgres@{LOCAL_SUPABASE_HOST
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[2] / 'alembic.ini'
 
 # A fresh database lacks what Supabase sets up in its own `postgres` database:
-# the `auth.uid()` helper used by existing RLS policies, and the default grants that
-# expose every new `public` object to the client roles. Reproducing the grants is what
-# makes the "clients cannot access" assertions meaningful.
+# the `auth.uid()` helper used by existing RLS policies, the `extensions` schema and Vault,
+# and the default grants that expose every new `public` object to the client roles.
+# Reproducing the grants is what makes the "clients cannot access" assertions meaningful.
 SUPABASE_BOOTSTRAP_SQL = """
+CREATE SCHEMA extensions;
+CREATE EXTENSION supabase_vault;
 CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
 	$$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
