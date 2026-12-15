@@ -21,5 +21,5 @@ Terraform also manages the generation worker, `jaxiv-worker`: the backend image 
 
 ## Cost guards
 
-- `google_billing_budget.monthly` emails the billing account's admins and users when the project's monthly cost reaches 500 and 1,000 yen. It only notifies. Applying it needs the Billing Budget API (enabled by this configuration), permission to manage budgets on the billing account, and a quota project for user credentials (`gcloud auth application-default set-quota-project <project>`).
+- `google_billing_budget.monthly` emails the billing account's admins and users when the project's monthly cost reaches 500 and 1,000 yen. It only notifies. Applying it needs the Billing Budget API (enabled by this configuration) and permission to manage budgets on the billing account. It is created through the `google.billing` provider, which sends this project as the quota project the Budget API requires for user credentials.
 - The `jaxiv-images` repository keeps the three latest images and deletes the rest.

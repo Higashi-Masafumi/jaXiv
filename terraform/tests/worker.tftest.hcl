@@ -17,6 +17,10 @@ mock_provider "google" {
   }
 }
 
+mock_provider "google" {
+  alias = "billing"
+}
+
 override_resource {
   target = google_service_account.backend
   values = {

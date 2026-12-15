@@ -6,6 +6,7 @@ data "google_project" "current" {
 # (API, worker, Vertex AI and the rest) reaches 500 yen and again at 1,000 yen. It only
 # notifies: nothing is stopped, scaled down or created.
 resource "google_billing_budget" "monthly" {
+  provider        = google.billing
   billing_account = data.google_project.current.billing_account
   display_name    = "${var.app_name} monthly cost"
 
