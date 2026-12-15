@@ -1,8 +1,9 @@
 FROM python:3.13-slim
 
-# Lightweight backend image: tex compilation has been split out into the
-# tex_translation microservice, so texlive-full is no longer needed here.
-# poppler-utils stays for PDF rendering used by blog generation.
+# Production image shared by the API (default CMD) and the generation worker
+# (`uv run --extra layout-translation uvicorn worker:app`). Tex compilation lives in the
+# tex_translation microservice, so texlive is not needed here; poppler-utils stays for PDF
+# rendering used by blog generation.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         poppler-utils \
@@ -10,10 +11,19 @@ RUN apt-get update && \
 
 RUN pip install uv
 
+# BabelDOC keeps its assets under ~/.cache/babeldoc. Pin HOME so the platform cannot point
+# the worker somewhere other than where the build put them.
+ENV HOME=/root
+
 WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync
+RUN uv sync --extra layout-translation
+
+# Fetch BabelDOC's layout model, fonts, cmaps and tokenizer at build time. Cloud Run keeps the
+# filesystem in memory, so downloading them on every cold start would cost memory and time.
+RUN uv run --extra layout-translation python -c \
+    "from babeldoc.assets.assets import warmup; warmup()"
 
 COPY . /app
 

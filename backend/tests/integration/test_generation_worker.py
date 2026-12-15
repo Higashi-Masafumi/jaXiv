@@ -1,10 +1,13 @@
-"""Generation worker: redelivery, retries and committing results exactly once (#116)."""
+"""Generation worker: redelivery, retries and committing results exactly once (#116),
+run as an HTTP service that drains the queue (#135)."""
 
 import asyncio
 import json
 import os
 import signal
+import socket
 import subprocess
+import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import timedelta
@@ -14,6 +17,7 @@ import httpx
 import pymupdf
 import psycopg2
 import pytest
+import uvicorn
 import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -21,7 +25,7 @@ from psycopg2.extensions import connection as PgConnection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from application.services import RunningGenerationAttemptService
-from application.usecase import ProcessGenerationMessageUseCase
+from application.usecase import DrainGenerationQueueUseCase, ProcessGenerationMessageUseCase
 from domain.errors import (
 	GenerationAttemptSupersededError,
 	PermanentGenerationError,
@@ -36,6 +40,8 @@ from domain.gateways import (
 	TranslationOutput,
 )
 from domain.value_objects import GenerationKind
+from infrastructure.auth.config import AuthConfig, get_auth_config
+from infrastructure.dependencies import get_drain_generation_queue_use_case
 from infrastructure.generation.layout_translation import LayoutTranslationHandler
 from infrastructure.postgres import PostgresGenerationJobUnitOfWork
 from infrastructure.postgres.repositories import PostgresGenerationJobRepository
@@ -43,9 +49,12 @@ from infrastructure.s3 import S3UploadedPdfStorageRepository
 from infrastructure.s3.config import S3StorageConfig
 from tests import pdf_samples
 from tests.integration.conftest import CurrentUser
-from worker import GenerationWorker
+from worker import app as worker_app
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+WORKER_TOKEN = 'test-generation-worker-token'
+RUN_PATH = '/api/v1/internal/generation-worker/runs'
+AUTHORIZED = {'Authorization': f'Bearer {WORKER_TOKEN}'}
 
 
 class FakeHandler(IGenerationHandler):
@@ -114,11 +123,12 @@ def _worker(
 	handlers: list[IGenerationHandler],
 	visibility_timeout: timedelta = timedelta(seconds=30),
 	visibility_extension_interval: timedelta = timedelta(seconds=10),
-) -> GenerationWorker:
+	time_budget: timedelta = timedelta(minutes=5),
+) -> DrainGenerationQueueUseCase:
 	def unit_of_work() -> PostgresGenerationJobUnitOfWork:
 		return PostgresGenerationJobUnitOfWork(session_factory=session_factory)
 
-	return GenerationWorker(
+	return DrainGenerationQueueUseCase(
 		generation_job_unit_of_work=unit_of_work,
 		process_message=ProcessGenerationMessageUseCase(
 			generation_job_unit_of_work=unit_of_work,
@@ -131,7 +141,7 @@ def _worker(
 			retry_delay=timedelta(0),
 		),
 		visibility_timeout=visibility_timeout,
-		poll_interval=timedelta(milliseconds=100),
+		time_budget=time_budget,
 	)
 
 
@@ -175,11 +185,11 @@ def test_long_job_keeps_its_message_hidden(
 	other_worker = _worker(session_factory, [FakeHandler(GenerationKind.BLOG)])
 
 	async def scenario() -> bool:
-		processing = asyncio.create_task(worker.run_once())
+		processing = asyncio.create_task(worker.process_next_message())
 		await handler.started.wait()
 		# Well past the original 1 s visibility timeout, but the running attempt extended it.
 		await asyncio.sleep(2)
-		taken_by_other = await other_worker.run_once()
+		taken_by_other = await other_worker.process_next_message()
 		await processing
 		return taken_by_other
 
@@ -205,13 +215,13 @@ def test_stopped_worker_is_recovered_and_its_attempt_goes_stale(
 	recovering = _worker(session_factory, [FakeHandler(GenerationKind.BLOG)])
 
 	async def scenario() -> None:
-		processing = asyncio.create_task(stopped.run_once())
+		processing = asyncio.create_task(stopped.process_next_message())
 		await stopped_handler.started.wait()
 		# The process dies: no more visibility extensions, no result.
 		processing.cancel()
 		await asyncio.gather(processing, return_exceptions=True)
 		await asyncio.sleep(1.5)
-		assert await recovering.run_once() is True
+		assert await recovering.process_next_message() is True
 
 	asyncio.run(scenario())
 
@@ -253,12 +263,14 @@ def test_job_abandoned_three_times_fails_on_the_next_delivery(
 				visibility_timeout=timedelta(seconds=1),
 				visibility_extension_interval=timedelta(milliseconds=200),
 			)
-			processing = asyncio.create_task(worker.run_once())
+			processing = asyncio.create_task(worker.process_next_message())
 			await handler.started.wait()
 			processing.cancel()
 			await asyncio.gather(processing, return_exceptions=True)
 			await asyncio.sleep(1.2)
-		assert await _worker(session_factory, [FakeHandler(GenerationKind.BLOG)]).run_once()
+		assert await _worker(
+			session_factory, [FakeHandler(GenerationKind.BLOG)]
+		).process_next_message()
 
 	asyncio.run(crash_three_times())
 
@@ -287,7 +299,7 @@ def test_transient_failures_are_retried_with_the_same_generation_id(
 	worker = _worker(session_factory, [handler])
 
 	async def drain() -> None:
-		while await worker.run_once():
+		while await worker.process_next_message():
 			pass
 
 	asyncio.run(drain())
@@ -309,7 +321,7 @@ def test_transient_failure_on_every_attempt_fails_with_a_reason(
 	worker = _worker(session_factory, [handler])
 
 	async def drain() -> None:
-		while await worker.run_once():
+		while await worker.process_next_message():
 			pass
 
 	asyncio.run(drain())
@@ -337,7 +349,7 @@ def test_permanent_failure_is_not_retried(
 	worker = _worker(session_factory, [handler])
 
 	async def drain() -> None:
-		while await worker.run_once():
+		while await worker.process_next_message():
 			pass
 
 	asyncio.run(drain())
@@ -353,7 +365,9 @@ def test_kind_without_a_handler_fails_permanently(
 ) -> None:
 	_, generation_id = _accept(pdf_api, 'translation')
 
-	assert asyncio.run(_worker(session_factory, [FakeHandler(GenerationKind.BLOG)]).run_once())
+	assert asyncio.run(
+		_worker(session_factory, [FakeHandler(GenerationKind.BLOG)]).process_next_message()
+	)
 
 	assert _job(db, generation_id)[0] == 'failed'
 	assert _job(db, generation_id)[3] == 'handler_unavailable'
@@ -381,14 +395,14 @@ def test_redelivery_after_commit_does_not_commit_again(
 	handler = FakeHandler(GenerationKind(kind))
 	worker = _worker(session_factory, [handler])
 
-	assert asyncio.run(worker.run_once())
+	assert asyncio.run(worker.process_next_message())
 	# The same message arrives once more, as if redelivered right after the commit.
 	with db.cursor() as cur:
 		cur.execute(
 			"SELECT pgmq.send('generation', %s::jsonb)",
 			(f'{{"pdf_id": "{pdf_id}", "kind": "{kind}", "generation_id": "{generation_id}"}}',),
 		)
-	assert asyncio.run(worker.run_once())
+	assert asyncio.run(worker.process_next_message())
 
 	assert handler.attempts == [1]
 	assert _job(db, generation_id)[:2] == ('succeeded', 1)
@@ -417,7 +431,7 @@ def test_translation_worker_stores_private_pdf(
 
 	monkeypatch.setattr(LayoutTranslationHandler, 'translate', translate)
 	handler = LayoutTranslationHandler(S3UploadedPdfStorageRepository(private_bucket), '', '', '')
-	assert asyncio.run(_worker(session_factory, [handler]).run_once())
+	assert asyncio.run(_worker(session_factory, [handler]).process_next_message())
 
 	response = pdf_api.get(f'/api/v1/pdfs/{pdf_id}/artifacts/layout_translation/download')
 	assert response.status_code == 200
@@ -434,7 +448,7 @@ def test_out_of_range_progress_does_not_corrupt_the_job(
 	worker = _worker(session_factory, [FakeHandler(GenerationKind.BLOG, progress=101)])
 
 	async def drain() -> None:
-		while await worker.run_once():
+		while await worker.process_next_message():
 			pass
 
 	asyncio.run(drain())
@@ -479,17 +493,183 @@ def test_visibility_extension_stops_before_the_block_returns(
 
 # endregion
 
+# region S1, S2 (#135): the worker as an HTTP service
+
+
+class WorkerServiceSetup:
+	"""What the worker app uses in place of its real drain use case and shared token."""
+
+	def __init__(self) -> None:
+		self.use_case: DrainGenerationQueueUseCase | None = None
+		self.token = WORKER_TOKEN
+
+
+@pytest.fixture
+def worker_service() -> Iterator[WorkerServiceSetup]:
+	setup = WorkerServiceSetup()
+	worker_app.dependency_overrides[get_drain_generation_queue_use_case] = lambda: setup.use_case
+	worker_app.dependency_overrides[get_auth_config] = lambda: AuthConfig(
+		generation_worker_token=setup.token
+	)
+	yield setup
+	worker_app.dependency_overrides.clear()
+
+
+def test_authorized_run_drains_every_queued_job(
+	pdf_api: TestClient,
+	db: PgConnection,
+	session_factory: async_sessionmaker[AsyncSession],
+	worker_service: WorkerServiceSetup,
+	caplog: pytest.LogCaptureFixture,
+) -> None:
+	generation_ids = [_accept(pdf_api)[1] for _ in range(2)]
+	handler = FakeHandler(GenerationKind.BLOG)
+	worker_service.use_case = _worker(session_factory, [handler])
+
+	response = TestClient(worker_app).post(RUN_PATH, headers=AUTHORIZED)
+
+	assert response.status_code == 200
+	assert response.json() == {'processed_messages': 2, 'stop_reason': 'queue_empty'}
+	assert handler.attempts == [1, 1]
+	assert [_job(db, generation_id)[:3] for generation_id in generation_ids] == [
+		('succeeded', 1, 100)
+	] * 2
+	assert _count(db, 'SELECT count(*) FROM blog_posts') == 2
+	assert _queue_length(db) == 0
+	assert WORKER_TOKEN not in response.text
+	assert WORKER_TOKEN not in caplog.text
+
+
+def test_run_on_an_empty_queue_ends_at_once(
+	session_factory: async_sessionmaker[AsyncSession], worker_service: WorkerServiceSetup
+) -> None:
+	handler = FakeHandler(GenerationKind.BLOG)
+	worker_service.use_case = _worker(session_factory, [handler])
+
+	response = TestClient(worker_app).post(RUN_PATH, headers=AUTHORIZED)
+
+	assert response.status_code == 200
+	assert response.json() == {'processed_messages': 0, 'stop_reason': 'queue_empty'}
+	assert handler.attempts == []
+
+
+@pytest.mark.parametrize(
+	'headers',
+	[{}, {'Authorization': 'Bearer wrong-token'}, {'Authorization': f'Basic {WORKER_TOKEN}'}],
+	ids=['missing', 'mismatched', 'not_bearer'],
+)
+def test_run_without_the_shared_token_is_refused(
+	pdf_api: TestClient,
+	db: PgConnection,
+	session_factory: async_sessionmaker[AsyncSession],
+	worker_service: WorkerServiceSetup,
+	headers: dict[str, str],
+) -> None:
+	_, generation_id = _accept(pdf_api)
+	handler = FakeHandler(GenerationKind.BLOG)
+	worker_service.use_case = _worker(session_factory, [handler])
+
+	response = TestClient(worker_app).post(RUN_PATH, headers=headers)
+
+	assert response.status_code == 401
+	assert WORKER_TOKEN not in response.text
+	assert handler.attempts == []
+	assert _job(db, generation_id)[:2] == ('queued', 0)
+	assert _queue_length(db) == 1
+
+
+def test_run_is_refused_while_no_token_is_configured(
+	session_factory: async_sessionmaker[AsyncSession], worker_service: WorkerServiceSetup
+) -> None:
+	handler = FakeHandler(GenerationKind.BLOG)
+	worker_service.use_case = _worker(session_factory, [handler])
+	worker_service.token = ''
+
+	response = TestClient(worker_app).post(RUN_PATH, headers={'Authorization': 'Bearer '})
+
+	assert response.status_code == 503
+	assert handler.attempts == []
+
+
+def test_run_ends_at_its_time_budget_and_a_later_run_recovers_the_job(
+	pdf_api: TestClient,
+	db: PgConnection,
+	session_factory: async_sessionmaker[AsyncSession],
+	worker_service: WorkerServiceSetup,
+) -> None:
+	_, generation_id = _accept(pdf_api)
+	slow = FakeHandler(GenerationKind.BLOG, duration=timedelta(seconds=30))
+	worker_service.use_case = _worker(
+		session_factory,
+		[slow],
+		visibility_timeout=timedelta(seconds=1),
+		visibility_extension_interval=timedelta(milliseconds=200),
+		time_budget=timedelta(seconds=1),
+	)
+	client = TestClient(worker_app)
+
+	started = time.monotonic()
+	response = client.post(RUN_PATH, headers=AUTHORIZED)
+
+	assert response.status_code == 200
+	assert response.json() == {'processed_messages': 0, 'stop_reason': 'time_budget_reached'}
+	assert time.monotonic() - started < 10
+	assert slow.attempts == [1]
+	assert _job(db, generation_id)[:2] == ('running', 1)
+
+	# Once the cut-off attempt's message is visible again, the next run takes it over.
+	time.sleep(1.5)
+	worker_service.use_case = _worker(session_factory, [FakeHandler(GenerationKind.BLOG)])
+	response = client.post(RUN_PATH, headers=AUTHORIZED)
+
+	assert response.json() == {'processed_messages': 1, 'stop_reason': 'queue_empty'}
+	assert _job(db, generation_id)[:3] == ('succeeded', 2, 100)
+	assert _count(db, "SELECT count(*) FROM blog_posts WHERE content LIKE '%attempt 2'") == 1
+
+
+def test_client_disconnect_does_not_stop_the_run(
+	pdf_api: TestClient,
+	db: PgConnection,
+	session_factory: async_sessionmaker[AsyncSession],
+	worker_service: WorkerServiceSetup,
+) -> None:
+	_, generation_id = _accept(pdf_api)
+	handler = FakeHandler(GenerationKind.BLOG, duration=timedelta(seconds=2))
+	worker_service.use_case = _worker(session_factory, [handler])
+	listener = socket.socket()
+	listener.bind(('127.0.0.1', 0))
+	url = f'http://127.0.0.1:{listener.getsockname()[1]}{RUN_PATH}'
+
+	async def scenario() -> str:
+		server = uvicorn.Server(uvicorn.Config(worker_app, log_level='warning'))
+		serving = asyncio.create_task(server.serve(sockets=[listener]))
+		while not server.started:
+			await asyncio.sleep(0.05)
+		# The caller gives up long before the handler finishes, like pg_net's request timeout.
+		with pytest.raises(httpx.ReadTimeout):
+			async with httpx.AsyncClient() as client:
+				await client.post(url, headers=AUTHORIZED, timeout=0.5)
+		for _ in range(100):
+			status = _job(db, generation_id)[0]
+			if status != 'running':
+				break
+			await asyncio.sleep(0.1)
+		server.should_exit = True
+		await serving
+		return status
+
+	assert asyncio.run(scenario()) == 'succeeded'
+	assert handler.attempts == [1]
+	assert _queue_length(db) == 0
+
+
+# endregion
+
 # region Launch configuration
 
 
-def test_render_worker_definition_starts_the_worker_module() -> None:
-	blueprint = yaml.safe_load((REPO_ROOT / 'deploy' / 'render-worker.yaml').read_text())
-
-	(service,) = blueprint['services']
-	assert service['type'] == 'worker'
-	assert service['rootDir'] == './backend'
-	assert service['buildCommand'] == 'uv sync'
-	assert service['startCommand'] == 'uv run python -m worker'
+def test_render_worker_definition_is_removed() -> None:
+	assert not (REPO_ROOT / 'deploy' / 'render-worker.yaml').exists()
 
 
 def test_render_blueprint_does_not_create_a_paid_worker() -> None:
@@ -498,31 +678,52 @@ def test_render_blueprint_does_not_create_a_paid_worker() -> None:
 	assert all(service['type'] != 'worker' for service in blueprint['services'])
 
 
-def test_compose_runs_the_worker_apart_from_the_api() -> None:
+def test_compose_runs_the_worker_service_from_the_api_image() -> None:
 	compose = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text())
 
-	worker = compose['services']['worker']
-	assert 'uv run --extra layout-translation python -m worker' in worker['command']
-	assert 'ports' not in worker
+	api, worker = compose['services']['api'], compose['services']['worker']
+	assert worker['build'] == api['build']
+	assert (
+		'uv run --extra layout-translation uvicorn worker:app --host 0.0.0.0 --port 8080'
+		in worker['command']
+	)
+	assert worker['ports'] == ['8002:8080']
+	assert worker['environment']['GENERATION_WORKER_TOKEN']
+	assert 'GENERATION_WORKER_TOKEN' not in api['environment']
 
 
-def test_worker_process_starts_and_stops_on_sigterm(
+def test_worker_service_process_starts_and_answers_runs(
 	database_url: str, session_factory: object
 ) -> None:
+	listener = socket.socket()
+	listener.bind(('127.0.0.1', 0))
+	port = listener.getsockname()[1]
+	listener.close()
 	process = subprocess.Popen(
-		['uv', 'run', 'python', '-m', 'worker'],
+		['uv', 'run', 'uvicorn', 'worker:app', '--host', '127.0.0.1', '--port', str(port)],
 		cwd=REPO_ROOT / 'backend',
-		env={**os.environ, 'POSTGRES_URL': database_url},
+		env={**os.environ, 'POSTGRES_URL': database_url, 'GENERATION_WORKER_TOKEN': WORKER_TOKEN},
 		stdout=subprocess.PIPE,
 		stderr=subprocess.STDOUT,
 		text=True,
 	)
+	url = f'http://127.0.0.1:{port}{RUN_PATH}'
 	try:
-		with pytest.raises(subprocess.TimeoutExpired):
-			# Still polling after a few seconds: it started and keeps running.
-			process.wait(timeout=5)
+		for _ in range(150):
+			try:
+				refused = httpx.post(url)
+				break
+			except httpx.ConnectError:
+				time.sleep(0.2)
+		assert refused.status_code == 401
+		response = httpx.post(url, headers=AUTHORIZED, timeout=30)
+		assert response.status_code == 200
+		assert response.json() == {'processed_messages': 0, 'stop_reason': 'queue_empty'}
+		# Cloud Run stops an instance with SIGTERM; uvicorn shuts down and then re-raises it.
 		process.send_signal(signal.SIGTERM)
-		assert process.wait(timeout=15) == 0
+		output, _ = process.communicate(timeout=15)
+		assert 'Application shutdown complete' in output
+		assert WORKER_TOKEN not in output
 	finally:
 		process.kill()
 
@@ -618,10 +819,10 @@ def test_pdf_blog_retry_publishes_one_private_article_and_one_index_revision(
 	worker = _worker(session_factory, [handler])
 	owner = current_user.user_id
 
-	assert asyncio.run(worker.run_once())
+	assert asyncio.run(worker.process_next_message())
 	assert pdf_api.get(f'/api/v1/blog/{pdf_id}').status_code == 404
-	assert asyncio.run(worker.run_once())
-	assert not asyncio.run(worker.run_once())
+	assert asyncio.run(worker.process_next_message())
+	assert not asyncio.run(worker.process_next_message())
 	assert _job(db, job_id)[:3] == ('succeeded', 2, 100)
 	assert _count(db, 'SELECT count(*) FROM blog_posts') == 1
 
@@ -774,8 +975,8 @@ def test_legacy_pdf_and_queue_admission_share_capacity_during_worker_retry(
 				client.post(f'/api/v1/pdfs/{pdf_id}/jobs', json={'kind': 'translation'})
 			)
 			try:
-				assert await worker.run_once()
-				assert await worker.run_once()
+				assert await worker.process_next_message()
+				assert await worker.process_next_message()
 			finally:
 				release_legacy.set()
 			return await legacy, await queued

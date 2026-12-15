@@ -147,7 +147,10 @@ services:
         - action: rebuild
           path: ./backend/uv.lock
 
-  # 生成ワーカー（python -m worker）。API とは別プロセスで PGMQ の generation キューを処理する
+  # 生成ワーカー（uvicorn worker:app）。本番の Cloud Run と同じく、API と同じイメージで HTTP 起動する。
+  # 起動エンドポイントを呼ぶと、PGMQ の generation キューが空になるか持ち時間に達するまで処理する。
+  # ホストからは http://localhost:8002/api/v1/internal/generation-worker/runs に
+  # `Authorization: Bearer <GENERATION_WORKER_TOKEN>` を付けて POST する。
   worker:
     container_name: jaxiv-worker
     build:
@@ -159,9 +162,14 @@ services:
       api:
         # マイグレーションは api の起動時に流す
         condition: service_started
+    ports:
+      - "8002:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    environment: *backend-environment
+    environment:
+      <<: *backend-environment
+      # ローカル専用の固定値。本番の値は Secret Manager と Supabase Vault に置く
+      GENERATION_WORKER_TOKEN: local-generation-worker-token
     volumes:
       - worker-venv:/app/.venv
       - ./backend/output:/app/output
@@ -169,7 +177,7 @@ services:
       - ./backend/.env
     command: >
       sh -c "uv sync --extra layout-translation &&
-             uv run --extra layout-translation python -m worker"
+             uv run --extra layout-translation uvicorn worker:app --host 0.0.0.0 --port 8080"
     networks:
       - jaxiv
     develop:

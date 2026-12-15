@@ -1,12 +1,13 @@
 import secrets
 import uuid
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.services import GenerationViewService
+from application.services import GenerationViewService, RunningGenerationAttemptService
 from application.unit_of_works import (
 	BlogPostUnitOfWork,
 	ChatThreadUnitOfWork,
@@ -19,6 +20,7 @@ from application.usecase import (
 	ArxivRedirector,
 	ChatWithPaperUseCase,
 	DeleteChatThreadUseCase,
+	DrainGenerationQueueUseCase,
 	GenerateBlogPostFromPdfSSEUseCase,
 	GenerateBlogPostFromPdfUseCase,
 	GenerateBlogPostSSEUseCase,
@@ -35,6 +37,7 @@ from application.usecase import (
 	ListChatThreadsUseCase,
 	ListMyBlogPostsUseCase,
 	ListMyUploadedPdfsUseCase,
+	ProcessGenerationMessageUseCase,
 	RagSearchImageUseCase,
 	RagSearchTextUseCase,
 	RegisterUploadedPdfUseCase,
@@ -56,6 +59,7 @@ from domain.gateways import (
 	IChatLLMGateway,
 	IEmailGateway,
 	IFigureQueryGenerator,
+	IGenerationHandler,
 	IImageEmbedder,
 	IPdfBlogPostGenerator,
 	IPdfChunkAnalyzer,
@@ -84,16 +88,20 @@ from domain.value_objects.user_id import UserId
 from domain.value_objects.user_role import UserRole
 from infrastructure.arxiv_api import ArxivSourceFetcher
 from infrastructure.auth import (
+	AuthConfig,
 	get_auth_config,
 	get_user_id_from_payload,
 	verify_supabase_jwt,
 )
 from infrastructure.generation import get_generation_config
+from infrastructure.generation.layout_translation import LayoutTranslationHandler
+from infrastructure.generation.pdf_blog import PdfBlogHandler
 from infrastructure.gemini import (
 	GeminiBlogPostGenerator,
 	GeminiChatLLM,
 	GeminiFigureQueryGenerator,
 )
+from infrastructure.gemini.config import get_gemini_config
 from infrastructure.layout_analysis import HttpQueryEmbeddingGateway
 from infrastructure.pdf import (
 	HttpImageEmbedder,
@@ -140,17 +148,40 @@ from infrastructure.usage.role_based_usage_repository import RoleBasedUsageRepos
 SYSTEM_USER_ID = UserId(uuid.UUID('00000000-0000-0000-0000-000000000000'))
 
 
+def _verify_bearer_token(
+	credentials: HTTPAuthorizationCredentials | None, expected: str, token_name: str
+) -> None:
+	"""Refuse the request unless it carries ``expected`` as its bearer token.
+
+	An empty ``expected`` means the token was never configured: the endpoint stays closed
+	(503) rather than accepting an empty token.
+	"""
+	if not expected:
+		raise HTTPException(status_code=503, detail=f'{token_name} is not configured.')
+	if credentials is None or not secrets.compare_digest(credentials.credentials, expected):
+		raise HTTPException(status_code=401, detail=f'Invalid {token_name.lower()}.')
+
+
 async def verify_job_admin_token(
 	credentials: Annotated[
 		HTTPAuthorizationCredentials | None, Security(HTTPBearer(auto_error=False))
 	],
+	auth_config: Annotated[AuthConfig, Depends(get_auth_config)],
 ) -> None:
 	"""Guard admin-only job endpoints with the JOB_ADMIN_TOKEN bearer token."""
-	expected = get_auth_config().job_admin_token
-	if not expected:
-		raise HTTPException(status_code=503, detail='Admin token is not configured.')
-	if credentials is None or not secrets.compare_digest(credentials.credentials, expected):
-		raise HTTPException(status_code=401, detail='Invalid admin token.')
+	_verify_bearer_token(credentials, auth_config.job_admin_token, 'Admin token')
+
+
+async def verify_generation_worker_token(
+	credentials: Annotated[
+		HTTPAuthorizationCredentials | None, Security(HTTPBearer(auto_error=False))
+	],
+	auth_config: Annotated[AuthConfig, Depends(get_auth_config)],
+) -> None:
+	"""Guard the generation worker's run endpoint with the token pg_cron sends."""
+	_verify_bearer_token(
+		credentials, auth_config.generation_worker_token, 'Generation worker token'
+	)
 
 
 def get_system_auth_user() -> AuthUser:
@@ -783,6 +814,57 @@ def get_generation_job_unit_of_work() -> GenerationJobUnitOfWork:
 
 def get_enabled_generation_kinds() -> frozenset[GenerationKind]:
 	return frozenset(get_generation_config().generation_enabled_kinds)
+
+
+# --------------------------------------
+# Generation worker
+# --------------------------------------
+def get_drain_generation_queue_use_case() -> DrainGenerationQueueUseCase:
+	"""One worker run with a handler for each generation kind this worker has enabled."""
+	config = get_generation_config()
+	handlers: list[IGenerationHandler] = []
+	if GenerationKind.TRANSLATION in config.generation_enabled_kinds:
+		api_key = get_gemini_config().gemini_api_key.get_secret_value()
+		if not api_key:
+			raise RuntimeError('GEMINI_API_KEY is required when PDF translation is enabled')
+		handlers.append(
+			LayoutTranslationHandler(
+				storage=get_uploaded_pdf_storage_repository(),
+				model=config.layout_translation_model,
+				base_url=config.layout_translation_base_url,
+				api_key=api_key,
+				requests_per_minute=config.layout_translation_requests_per_minute,
+			)
+		)
+	if GenerationKind.BLOG in config.generation_enabled_kinds:
+		handlers.append(
+			PdfBlogHandler(
+				storage=get_uploaded_pdf_storage_repository(),
+				generator=get_pdf_blog_post_generator(),
+				chunk_analyzer=get_pdf_chunk_analyzer(),
+				figure_analyzer=get_pdf_figure_analyzer(),
+				text_index=get_text_chunk_repository(),
+				figure_index=get_figure_chunk_repository(),
+			)
+		)
+	visibility_timeout = timedelta(seconds=config.worker_visibility_timeout_seconds)
+	return DrainGenerationQueueUseCase(
+		generation_job_unit_of_work=get_generation_job_unit_of_work,
+		process_message=ProcessGenerationMessageUseCase(
+			generation_job_unit_of_work=get_generation_job_unit_of_work,
+			handlers=handlers,
+			running_attempt_service=RunningGenerationAttemptService(
+				generation_job_unit_of_work=get_generation_job_unit_of_work,
+				visibility_timeout=visibility_timeout,
+				visibility_extension_interval=timedelta(
+					seconds=config.worker_visibility_extension_interval_seconds
+				),
+			),
+			retry_delay=timedelta(seconds=config.worker_retry_delay_seconds),
+		),
+		visibility_timeout=visibility_timeout,
+		time_budget=timedelta(seconds=config.worker_run_time_budget_seconds),
+	)
 
 
 def get_request_generation(
