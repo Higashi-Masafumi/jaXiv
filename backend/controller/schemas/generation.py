@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from application.services import GenerationView
+from application.usecase import GenerationQueueDrainResult, GenerationQueueDrainStopReason
 from domain.repositories import GenerationState
 from domain.value_objects import GenerationKind
 
@@ -74,3 +75,14 @@ class GenerationDetailSchema(GenerationStatusSchema):
 	def for_each_kind_views(cls, views: list[GenerationView]) -> list[GenerationDetailSchema]:
 		by_kind = {view.state.job.kind: view for view in views}
 		return [cls.from_view(kind, by_kind.get(kind)) for kind in GenerationKind]
+
+
+class GenerationWorkerRunResponse(BaseModel):
+	"""How one worker run ended: the queue ran dry, or its time budget ran out first."""
+
+	processed_messages: int
+	stop_reason: GenerationQueueDrainStopReason
+
+	@classmethod
+	def from_result(cls, result: GenerationQueueDrainResult) -> GenerationWorkerRunResponse:
+		return cls(processed_messages=result.processed_messages, stop_reason=result.stop_reason)

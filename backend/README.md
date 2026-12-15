@@ -144,6 +144,38 @@ cargo install just
     docker run --rm -it -p 8000:8000 jaxiv-backend:dev
     ```
 
+## 生成ワーカー
+
+PGMQ の `generation` キューにある生成（翻訳・ブログ）を処理するワーカーは、API とは別の
+HTTP サービス（`worker.py`）です。本番は Cloud Run で動かし、Supabase の `pg_cron` が
+キューにメッセージがあるときだけ起動エンドポイントを呼びます。
+
+```bash
+# backend/ で起動する（API と同じイメージでも、起動コマンドだけ変えて同じように動く）
+uv run --extra layout-translation uvicorn worker:app --host 0.0.0.0 --port 8080
+
+# 1 回の起動: キューが空になるか持ち時間に達するまで処理して 200 を返す
+curl -X POST http://localhost:8080/api/v1/internal/generation-worker/runs \
+    -H "Authorization: Bearer $GENERATION_WORKER_TOKEN"
+# => {"processed_messages": 2, "stop_reason": "queue_empty"}
+```
+
+- `GENERATION_WORKER_TOKEN` と一致しない、または付いていないリクエストは 401 で拒否し、処理しません。未設定のあいだは 503 を返します。
+- 呼び出し元が応答を待たずに切断しても、処理は続きます。
+- 1 回の持ち時間は `WORKER_RUN_TIME_BUDGET_SECONDS`（既定 3,540 秒）です。Cloud Run の 60 分のタイムアウトより 1 分早く終わらせます。持ち時間で打ち切ったメッセージは、不可視期間（`WORKER_VISIBILITY_TIMEOUT_SECONDS`）が過ぎると後続の起動が処理し直します。
+- 本番イメージ（`Dockerfile.render`）には翻訳用の依存（`layout-translation`）と BabelDOC のモデル・フォントを含めています。起動のたびに取得しません。
+- Docker Compose の `worker` はホストの 8002 番で待ち受けます。トークンはローカル専用の固定値 `local-generation-worker-token` です。
+
+### 共有シークレットの登録
+
+同じ値を、受ける側（Cloud Run）と送る側（Supabase）の両方に登録します。
+
+1. 値を作る: `openssl rand -hex 32`
+2. Cloud Run: Secret Manager のシークレットに登録し、ワーカーの環境変数 `GENERATION_WORKER_TOKEN` として渡す
+3. Supabase: 同じ値を Vault に登録する（`pg_cron` から読む。登録するキーは定期起動の設定に合わせる）
+
+値はリポジトリ・ログ・Terraform の変数に置きません。
+
 ## OpenAPI
 
 `just gen-oapi` で生成される `openapi.json` は、フロントエンドの型生成 (`openapi-ts`) に利用されます。
@@ -151,9 +183,8 @@ cargo install just
 ## アップロード PDF のレイアウト維持翻訳
 
 API とワーカーの両方で `GENERATION_ENABLED_KINDS=["translation"]` を設定すると、
-アップロード PDF の日本語翻訳を受け付けます。既定は空の配列です。ローカルでワーカーを
-直接起動する場合は、`backend/` で `uv run --extra layout-translation python -m worker`
-を実行します。Docker Compose のワーカーは翻訳用の依存をインストールします。
+アップロード PDF の日本語翻訳を受け付けます。既定は空の配列です。ワーカーの起動方法は
+[生成ワーカー](#生成ワーカー)を参照してください。
 
 検証には既存の `GEMINI_API_KEY` を使用します。既定は Gemini 3.5 Flash-Lite です。
 `LAYOUT_TRANSLATION_MODEL` でモデル（例: `gemini-3.8-flash`）を、`LAYOUT_TRANSLATION_BASE_URL` で

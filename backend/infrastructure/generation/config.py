@@ -32,8 +32,13 @@ class GenerationConfig(BaseSettings):
 	worker_retry_delay_seconds: int = Field(
 		default=30, description='Delay before a transient failure is delivered again'
 	)
-	worker_poll_interval_seconds: float = Field(
-		default=2.0, description='Wait between polls when the queue is empty'
+	worker_run_time_budget_seconds: int = Field(
+		default=3540,
+		gt=0,
+		description=(
+			'How long one worker run keeps processing messages. Kept a minute below the '
+			'60-minute Cloud Run request timeout so the run ends before the request is cut.'
+		),
 	)
 
 
