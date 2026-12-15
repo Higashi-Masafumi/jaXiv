@@ -4,6 +4,7 @@ run as an HTTP service that drains the queue (#135), woken up by Supabase pg_cro
 import asyncio
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -696,6 +697,41 @@ def test_compose_runs_the_worker_service_from_the_api_image() -> None:
 	assert worker['ports'] == ['8002:8080']
 	assert worker['environment']['GENERATION_WORKER_TOKEN']
 	assert 'GENERATION_WORKER_TOKEN' not in api['environment']
+
+
+def test_cloud_build_deploys_the_api_and_the_worker_from_one_image(tmp_path: Path) -> None:
+	"""Runs the deploy step as Cloud Build would (#137), with a gcloud that records its calls."""
+	build = yaml.safe_load((REPO_ROOT / 'cloudbuild.yaml').read_text())
+	deploy = build['steps'][-1]
+	values = {
+		**build['substitutions'],
+		'_DEPLOY': 'true',
+		'PROJECT_ID': 'jaxiv-test',
+		'COMMIT_SHA': 'abc123',
+	}
+	# Cloud Build replaces ${NAME} and $NAME with their values, then $$ with $, before the step runs.
+	script = deploy['args'][-1]
+	for name, value in values.items():
+		script = re.sub(rf'(?<!\$)\$(\{{{name}\}}|{name}\b)', value, script)
+	script = script.replace('$$', '$')
+	calls = tmp_path / 'gcloud-calls'
+	fake_gcloud = tmp_path / 'bin' / 'gcloud'
+	fake_gcloud.parent.mkdir()
+	fake_gcloud.write_text(f'#!/bin/sh\necho "$@" >> {calls}\n')
+	fake_gcloud.chmod(0o755)
+
+	subprocess.run(
+		[deploy['entrypoint'], *deploy['args'][:-1], script],
+		env={**os.environ, 'PATH': f'{fake_gcloud.parent}:{os.environ["PATH"]}'},
+		check=True,
+	)
+
+	image = 'asia-northeast1-docker.pkg.dev/jaxiv-test/jaxiv-images/backend:abc123'
+	assert calls.read_text().splitlines() == [
+		f'run services update {service} --image={image} --region=asia-northeast1'
+		' --project=jaxiv-test --quiet'
+		for service in ('jaxiv-backend', 'jaxiv-worker')
+	]
 
 
 def test_worker_service_process_starts_and_answers_runs(
