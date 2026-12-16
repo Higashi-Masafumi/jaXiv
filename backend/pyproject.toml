@@ -37,6 +37,7 @@ dependencies = [
     "aioboto3>=15.5.0",
     "resend>=2.32.2",
     "ijson>=3.5.1",
+    "google-auth>=2.49.1",
 ]
 
 [project.optional-dependencies]

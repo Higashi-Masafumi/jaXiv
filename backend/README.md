@@ -206,11 +206,25 @@ API とワーカーの両方で `GENERATION_ENABLED_KINDS=["translation"]` を�
 アップロード PDF の日本語翻訳を受け付けます。既定は空の配列です。ワーカーの起動方法は
 [生成ワーカー](#生成ワーカー)を参照してください。
 
-検証には既存の `GEMINI_API_KEY` を使用します。既定は Gemini 3.5 Flash-Lite です。
-`LAYOUT_TRANSLATION_MODEL` でモデル（例: `gemini-3.8-flash`）を、`LAYOUT_TRANSLATION_BASE_URL` で
-OpenAI 互換の API 接続先を指定できます。接続先には設定した API キーと翻訳対象の
-テキストが送られます。送信頻度は `LAYOUT_TRANSLATION_REQUESTS_PER_MINUTE` で指定でき、
-既定はワーカー1台あたり毎分15リクエストです。PDF 原本と訳文は非公開のアップロード PDF 用バケットに保存します。
+翻訳は、ブログ・チャットと同じ Google Cloud プロジェクトの Vertex AI（OpenAI 互換エンドポイント）で
+行います。接続先は `GOOGLE_CLOUD_PROJECT` と `GOOGLE_CLOUD_LOCATION`（既定は `global`）で決まり、
+翻訳を有効にするときは `GOOGLE_CLOUD_PROJECT` が必須です。`GEMINI_API_KEY` は使いません。
+認証は Application Default Credentials（ADC）で、本番は Cloud Run のサービスアカウント、ローカルは
+開発者の ADC（`gcloud auth application-default login`）を使います。アクセストークンは送信のたびに
+期限を確かめて更新するので、1 時間を超える翻訳でも認証が切れません。ADC を取得・更新できないときは、
+ほかの API には送らず、生成の再試行の対象として失敗させます。
+
+既定のモデルは Gemini 3.5 Flash-Lite で、`LAYOUT_TRANSLATION_MODEL` で変えられます（例: `gemini-3.8-flash`）。
+送信頻度は `LAYOUT_TRANSLATION_REQUESTS_PER_MINUTE` で指定でき、既定はワーカー1台あたり毎分15リクエストです。
+Vertex AI には翻訳対象のテキストが送られます。PDF 原本と訳文は非公開のアップロード PDF 用バケットに保存します。
+
+ローカルで実際に翻訳して確かめるときは、ADC を使えるホストで翻訳用の依存を入れて実行します。
+
+```bash
+gcloud auth application-default login
+cd backend
+GOOGLE_CLOUD_PROJECT=<プロジェクト ID> uv run --extra layout-translation python <検証用スクリプト>
+```
 
 再組版は [BabelDOC 0.8.1](https://github.com/funstory-ai/BabelDOC/tree/v0.8.1)（AGPL-3.0）
 を使用します。初回の実行時には [DocLayout-YOLO](https://github.com/opendatalab/DocLayout-YOLO) の

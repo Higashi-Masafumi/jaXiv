@@ -1,15 +1,19 @@
 import asyncio
 import logging
 import tempfile
+import threading
 import uuid
 from collections.abc import Iterator
 from contextlib import aclosing, suppress
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
+import google.auth
+import google.auth.transport.requests
 import ijson
 import pymupdf
+from google.auth.exceptions import GoogleAuthError
 from tenacity import stop_after_attempt
 
 from domain.errors import PermanentGenerationError, RetryableGenerationError
@@ -81,19 +85,59 @@ def load_layout_model() -> ProtectedLayoutModel:
 	return ProtectedLayoutModel(DocLayoutModel.load_onnx())
 
 
+class VertexAccessToken:
+	"""An access token from Application Default Credentials, given to the OpenAI client as its key.
+
+	The OpenAI client asks for its key before every request. A translation can outlast one token
+	(an hour), so an expired or nearly expired token is refreshed first; BabelDOC sends from
+	several threads, so one refresh runs at a time. Missing or unrefreshable credentials fail the
+	request here, before anything is sent: the text never goes to another API instead.
+	"""
+
+	SCOPES: ClassVar[list[str]] = ['https://www.googleapis.com/auth/cloud-platform']
+	AUTH_FAILED: ClassVar[tuple[str, str]] = (
+		'vertex_auth_failed',
+		'Could not authenticate to Vertex AI.',
+	)
+
+	def __init__(self) -> None:
+		try:
+			self._credentials, _ = google.auth.default(scopes=self.SCOPES)
+		except GoogleAuthError as error:
+			raise RetryableGenerationError(*self.AUTH_FAILED) from error
+		self._refresh_lock = threading.Lock()
+
+	def __call__(self) -> str:
+		with self._refresh_lock:
+			if self._credentials.valid:
+				return self._credentials.token
+			try:
+				self._credentials.refresh(google.auth.transport.requests.Request())
+			except GoogleAuthError as error:
+				raise RetryableGenerationError(*self.AUTH_FAILED) from error
+			return self._credentials.token
+
+
 class LayoutTranslationHandler(IGenerationHandler):
 	def __init__(
 		self,
 		storage: IUploadedPdfStorageRepository,
 		model: str,
-		base_url: str,
-		api_key: str,
+		project: str,
+		location: str,
 		requests_per_minute: int = 15,
 	):
 		self._storage = storage
 		self._model = model
-		self._base_url = base_url
-		self._api_key = api_key
+		# Vertex AI's OpenAI-compatible endpoint. The global location has no regional host prefix.
+		host = (
+			'aiplatform.googleapis.com'
+			if location == 'global'
+			else f'{location}-aiplatform.googleapis.com'
+		)
+		self._base_url = (
+			f'https://{host}/v1/projects/{project}/locations/{location}/endpoints/openapi'
+		)
 		self._requests_per_minute = requests_per_minute
 
 	@property
@@ -119,19 +163,16 @@ class LayoutTranslationHandler(IGenerationHandler):
 			await self._storage.save(key, translated)
 			return TranslationOutput(object_key=key)
 
-	async def translate(self, source: Path, work: Path, report_progress: ProgressReporter) -> Path:
-		from babeldoc.format.pdf.high_level import async_translate
-		from babeldoc.format.pdf.translation_config import TranslationConfig, WatermarkOutputMode
-		from babeldoc.translator.translator import OpenAITranslator, set_translate_rate_limiter
+	def create_vertex_translator(self) -> Any:
+		"""BabelDOC's OpenAI-compatible translator, sending to Vertex AI with an ADC token."""
+		from babeldoc.translator.translator import OpenAITranslator
 
-		layout_model = await asyncio.to_thread(load_layout_model)
-		set_translate_rate_limiter(self._requests_per_minute / 60)
 		translator = OpenAITranslator(
 			'en',
 			'ja',
-			self._model,
+			f'google/{self._model}',
 			base_url=self._base_url,
-			api_key=self._api_key,
+			api_key=VertexAccessToken(),
 			ignore_cache=True,
 			send_temperature=False,
 		)
@@ -147,6 +188,16 @@ class LayoutTranslationHandler(IGenerationHandler):
 		translator.do_llm_translate = OpenAITranslator.do_llm_translate.retry_with(
 			stop=retry_limit, reraise=True
 		).__get__(translator)
+		return translator
+
+	async def translate(self, source: Path, work: Path, report_progress: ProgressReporter) -> Path:
+		from babeldoc.format.pdf.high_level import async_translate
+		from babeldoc.format.pdf.translation_config import TranslationConfig, WatermarkOutputMode
+		from babeldoc.translator.translator import set_translate_rate_limiter
+
+		layout_model = await asyncio.to_thread(load_layout_model)
+		set_translate_rate_limiter(self._requests_per_minute / 60)
+		translator = self.create_vertex_translator()
 		try:
 			config = TranslationConfig(
 				translator,

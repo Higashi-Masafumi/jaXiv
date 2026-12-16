@@ -824,15 +824,15 @@ def get_drain_generation_queue_use_case() -> DrainGenerationQueueUseCase:
 	config = get_generation_config()
 	handlers: list[IGenerationHandler] = []
 	if GenerationKind.TRANSLATION in config.generation_enabled_kinds:
-		api_key = get_gemini_config().gemini_api_key.get_secret_value()
-		if not api_key:
-			raise RuntimeError('GEMINI_API_KEY is required when PDF translation is enabled')
+		gemini_config = get_gemini_config()
+		if not gemini_config.google_cloud_project:
+			raise RuntimeError('GOOGLE_CLOUD_PROJECT is required when PDF translation is enabled')
 		handlers.append(
 			LayoutTranslationHandler(
 				storage=get_uploaded_pdf_storage_repository(),
 				model=config.layout_translation_model,
-				base_url=config.layout_translation_base_url,
-				api_key=api_key,
+				project=gemini_config.google_cloud_project,
+				location=gemini_config.google_cloud_location,
 				requests_per_minute=config.layout_translation_requests_per_minute,
 			)
 		)
