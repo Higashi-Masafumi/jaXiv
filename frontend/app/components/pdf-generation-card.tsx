@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useFetcher } from 'react-router'
+import { useFetcher } from 'react-router'
 
 import {
   downloadLayoutTranslationApiV1PdfsPdfIdArtifactsLayoutTranslationDownloadGet,
@@ -7,7 +7,6 @@ import {
 } from '~/api/sdk.gen'
 import type { GenerationDetailSchema } from '~/api/types.gen'
 import { Button } from '~/components/ui/button'
-import { blogPostPath } from '~/lib/blog-path'
 import { generationStatusLabel, isGenerationActive } from '~/lib/pdf-generation'
 
 export type GenerationRequestResult = { error?: string }
@@ -126,11 +125,6 @@ export function GenerationCard({
         <p role="alert" className="text-sm text-destructive">
           {fetcher.data.error}
         </p>
-      )}
-      {succeeded && blog && generation.blog_post_id && (
-        <Button asChild variant="outline">
-          <Link to={blogPostPath(pdfId, 'pdf')}>生成済みブログを開く</Link>
-        </Button>
       )}
       {succeeded && !blog && (
         <Button
