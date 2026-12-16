@@ -212,12 +212,12 @@ function ToolUseView({
           {block.name}
           {query && `: "${query}"`}
         </span>
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex shrink-0 items-center gap-1">
           {stateIcon}
           <span>{stateLabel}</span>
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="mt-1 text-xs text-muted-foreground">
+      <CollapsibleContent className="mt-1 text-xs wrap-anywhere text-muted-foreground">
         {result && <ToolResultSummary result={result} />}
       </CollapsibleContent>
     </Collapsible>
