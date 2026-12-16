@@ -53,6 +53,8 @@ import type {
   GetMySubscriptionApiV1BillingMeGetResponses,
   GetMyTopicSubscriptionApiV1SubscriptionsMeGetData,
   GetMyTopicSubscriptionApiV1SubscriptionsMeGetResponses,
+  GetSourceApiV1SourceGetData,
+  GetSourceApiV1SourceGetResponses,
   ListBlogsApiV1BlogGetData,
   ListBlogsApiV1BlogGetErrors,
   ListBlogsApiV1BlogGetResponses,
@@ -731,6 +733,20 @@ export const requestGenerationApiV1PdfsPdfIdJobsPost = <
       ...options.headers,
     },
   })
+
+/**
+ * Get Source
+ *
+ * The commit the running backend was built from, so anyone can get its source (AGPL-3.0).
+ */
+export const getSourceApiV1SourceGet = <ThrowOnError extends boolean = false>(
+  options?: Options<GetSourceApiV1SourceGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    GetSourceApiV1SourceGetResponses,
+    unknown,
+    ThrowOnError
+  >({ url: '/api/v1/source', ...options })
 
 /**
  * Root

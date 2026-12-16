@@ -24,6 +24,11 @@ if (process.env.WORKERS_CI === '1') {
     throw new Error('VITE_API_BASE_URL is required in wrangler.jsonc')
   }
   define['import.meta.env.VITE_API_BASE_URL'] = JSON.stringify(apiBaseUrl)
+  // The commit Workers Builds is building, shown on /licenses so users can get this version's
+  // source (AGPL-3.0).
+  define['import.meta.env.VITE_SOURCE_COMMIT'] = JSON.stringify(
+    process.env.WORKERS_CI_COMMIT_SHA,
+  )
 }
 
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon

@@ -1285,6 +1285,28 @@
         }
       }
     },
+    "/api/v1/source": {
+      "get": {
+        "tags": [
+          "source"
+        ],
+        "summary": "Get Source",
+        "description": "The commit the running backend was built from, so anyone can get its source (AGPL-3.0).",
+        "operationId": "get_source_api_v1_source_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "summary": "Root",
@@ -2221,6 +2243,27 @@
           "url"
         ],
         "title": "RedirectUrlResponse"
+      },
+      "SourceResponseSchema": {
+        "properties": {
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit",
+            "description": "Git commit of the running backend; null when it was built outside Cloud Build"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit"
+        ],
+        "title": "SourceResponseSchema"
       },
       "SubscriptionPlan": {
         "type": "string",

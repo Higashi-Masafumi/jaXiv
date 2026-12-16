@@ -50,6 +50,7 @@ const LEGAL_ITEMS = [
   { title: '利用規約', url: '/terms' },
   { title: 'プライバシーポリシー', url: '/privacy' },
   { title: '特商法表記', url: '/commercial' },
+  { title: 'ライセンス', url: '/licenses' },
 ] as const
 
 const NAV_ACTIVE_CLASS =

@@ -23,6 +23,7 @@ export default [
     route('terms', 'routes/legal/terms.tsx'),
     route('privacy', 'routes/legal/privacy.tsx'),
     route('commercial', 'routes/legal/commercial.tsx'),
+    route('licenses', 'routes/legal/licenses.tsx'),
   ]),
   route('login', 'routes/login.tsx'),
   route('auth/callback', 'routes/auth.callback.tsx'),
