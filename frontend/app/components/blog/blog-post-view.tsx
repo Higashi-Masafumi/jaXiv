@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useRevalidator, useSearchParams } from 'react-router'
 import { BlogPaperChat } from '~/components/blog-paper-chat'
+import { GenerationCard } from '~/components/pdf-generation-card'
+import { Button } from '~/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import {
   ResizableHandle,
@@ -14,7 +16,6 @@ import type {
 } from '~/api/types.gen'
 import { blogPostPath } from '~/lib/blog-path'
 import { sourcePdfAtPage } from '~/lib/chat-citations'
-import { generationStatusLabel } from '~/lib/pdf-generation'
 
 export type BlogPostWithHtml = BlogPostResponseSchema & { contentHtml: string }
 
@@ -32,6 +33,7 @@ export function BlogPostView({
   registeredPdf?: UploadedPdfDetailResponseSchema
 }) {
   const isMobile = useIsMobile()
+  const revalidator = useRevalidator()
   const [searchParams] = useSearchParams()
   const sourcePage = Number(searchParams.get('sourcePage'))
   const originalPdf = sourcePdfAtPage(
@@ -89,21 +91,31 @@ export function BlogPostView({
       <h1 className="break-all text-2xl font-bold tracking-tight">
         {registeredPdf?.file_name}
       </h1>
-      <p role="status" className="text-sm text-muted-foreground">
-        ブログ:{' '}
-        {generationStatusLabel[blogGeneration?.status ?? 'not_requested']}
-      </p>
-      {blogGeneration?.status === 'failed' && (
-        <p className="break-words text-sm text-destructive">
-          {blogGeneration.error_message || '生成できませんでした。'}
-        </p>
+      {blogGeneration?.status === 'succeeded' ? (
+        // The blog exists but its article could not be fetched: fetch it again
+        // rather than generating it anew.
+        <div className="space-y-3 rounded-lg border p-4">
+          <p role="alert" className="text-sm text-destructive">
+            記事を取得できませんでした。
+          </p>
+          <Button
+            variant="outline"
+            disabled={revalidator.state !== 'idle'}
+            onClick={() => void revalidator.revalidate()}
+          >
+            記事を再取得
+          </Button>
+        </div>
+      ) : (
+        blogGeneration &&
+        registeredPdf && (
+          <GenerationCard
+            generation={blogGeneration}
+            enabled={registeredPdf.enabled_generation_kinds.includes('blog')}
+            pdfId={paperId}
+          />
+        )
       )}
-      <Link
-        to={`/my-pdf/${paperId}`}
-        className="text-sm text-primary underline"
-      >
-        ブログの生成・進捗を確認
-      </Link>
     </div>
   )
 
