@@ -75,7 +75,9 @@ resource "google_cloud_run_v2_service" "backend" {
       }
 
       dynamic "env" {
-        for_each = local.backend_environment
+        for_each = merge(local.backend_environment, {
+          GENERATION_ENABLED_KINDS = jsonencode(var.api_generation_kinds)
+        })
         content {
           name  = env.key
           value = env.value
@@ -162,7 +164,9 @@ resource "google_cloud_run_v2_service" "worker" {
       }
 
       dynamic "env" {
-        for_each = local.backend_environment
+        for_each = merge(local.backend_environment, {
+          GENERATION_ENABLED_KINDS = jsonencode(var.worker_generation_kinds)
+        })
         content {
           name  = env.key
           value = env.value
