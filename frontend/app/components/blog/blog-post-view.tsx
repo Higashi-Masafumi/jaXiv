@@ -50,32 +50,16 @@ function PdfFrame({
     if (!shownUrl && !fresh && state === 'idle') void revalidate()
   }, [shownUrl, fresh, state, revalidate])
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="self-end"
-        disabled={state !== 'idle'}
-        onClick={() => {
-          setShownUrl(undefined)
-          void revalidate()
-        }}
-      >
-        表示されないときは再読み込み
-      </Button>
-      {shownUrl ? (
-        <iframe
-          title={title}
-          src={`${shownUrl}#page=${page}`}
-          className="min-h-0 w-full flex-1 border-0"
-        />
-      ) : (
-        <p role="status" className="text-sm text-muted-foreground">
-          PDFを読み込み中…
-        </p>
-      )}
-    </div>
+  return shownUrl ? (
+    <iframe
+      title={title}
+      src={`${shownUrl}#page=${page}`}
+      className="min-h-0 w-full flex-1 border-0"
+    />
+  ) : (
+    <p role="status" className="text-sm text-muted-foreground">
+      PDFを読み込み中…
+    </p>
   )
 }
 
