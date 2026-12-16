@@ -73,12 +73,14 @@ const markdownComponents: NonNullable<
     </div>
   ),
   th: ({ children }) => (
-    <th className="border border-border bg-muted px-2 py-1 text-left font-semibold">
+    <th className="border border-border bg-muted px-2 py-1 text-left font-semibold wrap-break-word">
       {children}
     </th>
   ),
   td: ({ children }) => (
-    <td className="border border-border px-2 py-1">{children}</td>
+    <td className="border border-border px-2 py-1 wrap-break-word">
+      {children}
+    </td>
   ),
   img: ({ alt, className, ...props }) => (
     <ZoomableImage {...props} alt={alt} className={className} />
@@ -106,6 +108,7 @@ export function MarkdownWithMath({
       className={cn(
         'prose prose-sm max-w-none wrap-anywhere dark:prose-invert',
         '[&_a]:wrap-anywhere [&_code]:wrap-anywhere [&_pre]:overflow-x-auto',
+        '[&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden',
         // Tighten prose defaults for chat: 15px base, comfortable 1.7 line-height
         '[&_p]:text-[15px] [&_p]:leading-7 [&_li]:text-[15px] [&_li]:leading-7',
         '[&_p:not(:last-child)]:mb-3 [&_li]:my-1 [&_ul]:my-3 [&_ol]:my-3',
