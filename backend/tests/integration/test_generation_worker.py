@@ -381,6 +381,67 @@ def test_kind_without_a_handler_fails_permanently(
 	assert _queue_length(db) == 0
 
 
+def test_enabling_and_stopping_in_order_keeps_accepted_jobs(
+	pdf_api: TestClient,
+	db: PgConnection,
+	session_factory: async_sessionmaker[AsyncSession],
+	current_user: CurrentUser,
+) -> None:
+	"""The rollout order of #170 (terraform/README.md): the worker takes the kinds on before the
+	API accepts them, and the API stops accepting before the worker drops them. Until the worker
+	drops them it finishes what was accepted, queued or waiting to retry, so nothing fails for
+	want of a handler."""
+	pdf_id = pdf_api.post(
+		'/api/v1/pdfs', files={'file': ('paper.pdf', pdf_samples.text_pdf(), 'application/pdf')}
+	).json()['pdf_id']
+	jobs_path = f'/api/v1/pdfs/{pdf_id}/jobs'
+	blog = FakeHandler(GenerationKind.BLOG, [RetryableGenerationError('timeout', 'try again')])
+	worker = _worker(session_factory, [blog, FakeHandler(GenerationKind.TRANSLATION)])
+
+	# --------------------------------------------------------------
+	# 1. The worker is ready, but the API accepts nothing yet
+	# --------------------------------------------------------------
+	current_user.enabled_kinds = frozenset()
+	assert pdf_api.post(jobs_path, json={'kind': 'translation'}).status_code == 503
+	assert _queue_length(db) == 0
+
+	# --------------------------------------------------------------
+	# 2. The API accepts both kinds; one job waits to retry, the other waits in the queue
+	# --------------------------------------------------------------
+	current_user.enabled_kinds = frozenset(GenerationKind)
+	retrying_id = pdf_api.post(jobs_path, json={'kind': 'blog'}).json()['generation_id']
+	queued_id = pdf_api.post(jobs_path, json={'kind': 'translation'}).json()['generation_id']
+	assert asyncio.run(worker.process_next_message())
+	assert _job(db, retrying_id)[:2] == ('running', 1)
+	assert _job(db, queued_id)[0] == 'queued'
+
+	# --------------------------------------------------------------
+	# 3. The API stops accepting first; the worker still finishes both
+	# --------------------------------------------------------------
+	current_user.enabled_kinds = frozenset()
+	other_pdf_id = pdf_api.post(
+		'/api/v1/pdfs', files={'file': ('other.pdf', pdf_samples.text_pdf(), 'application/pdf')}
+	).json()['pdf_id']
+	assert (
+		pdf_api.post(f'/api/v1/pdfs/{other_pdf_id}/jobs', json={'kind': 'blog'}).status_code == 503
+	)
+
+	async def drain() -> None:
+		while await worker.process_next_message():
+			pass
+
+	asyncio.run(drain())
+
+	assert _job(db, retrying_id)[:2] == ('succeeded', 2)
+	assert _job(db, queued_id)[:2] == ('succeeded', 1)
+	# Nothing is left, so the worker may now drop the kinds.
+	assert _queue_length(db) == 0
+	assert (
+		_count(db, "SELECT count(*) FROM generation_jobs WHERE status IN ('queued', 'running')")
+		== 0
+	)
+
+
 @pytest.mark.parametrize(
 	('kind', 'output_sql'),
 	[

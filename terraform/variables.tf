@@ -43,3 +43,28 @@ variable "backend_secret_versions" {
   type        = map(string)
   default     = {}
 }
+
+# The generation kinds each service handles, passed as GENERATION_ENABLED_KINDS (a JSON array).
+# Enable a kind on the worker before the API accepts it, and stop the API before the worker
+# (see README.md): a job the worker has no handler for fails.
+variable "worker_generation_kinds" {
+  description = "Generation kinds jaxiv-worker processes (\"translation\", \"blog\")"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for kind in var.worker_generation_kinds : contains(["translation", "blog"], kind)])
+    error_message = "worker_generation_kinds may only contain \"translation\" and \"blog\"."
+  }
+}
+
+variable "api_generation_kinds" {
+  description = "Generation kinds jaxiv-backend accepts; each must already be in worker_generation_kinds"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for kind in var.api_generation_kinds : contains(var.worker_generation_kinds, kind)])
+    error_message = "The API may only accept kinds the worker already processes: add them to worker_generation_kinds first."
+  }
+}
