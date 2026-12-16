@@ -8,27 +8,34 @@ import {
   ResizablePanelGroup,
 } from '~/components/ui/resizable'
 import { useIsMobile } from '~/hooks/use-mobile'
-import type { BlogPostResponseSchema } from '~/api/types.gen'
+import type {
+  BlogPostResponseSchema,
+  UploadedPdfDetailResponseSchema,
+} from '~/api/types.gen'
 import { blogPostPath } from '~/lib/blog-path'
 import { sourcePdfAtPage } from '~/lib/chat-citations'
+import { generationStatusLabel } from '~/lib/pdf-generation'
 
 export type BlogPostWithHtml = BlogPostResponseSchema & { contentHtml: string }
 
+const CHAT_NEEDS_BLOG = 'ブログを生成すると、論文について質問できます。'
+
 // arXiv記事（SSR）とPDF記事（clientLoader）で共通の表示コンポーネント。
+// 登録したPDFは、記事がまだなくても原本（registeredPdf）だけで開ける。
 export function BlogPostView({
   post,
   paperId,
   registeredPdf,
 }: {
-  post: BlogPostWithHtml
+  post?: BlogPostWithHtml
   paperId: string
-  registeredPdf?: { originalUrl: string; translationUrl?: string | null }
+  registeredPdf?: UploadedPdfDetailResponseSchema
 }) {
   const isMobile = useIsMobile()
   const [searchParams] = useSearchParams()
   const sourcePage = Number(searchParams.get('sourcePage'))
   const originalPdf = sourcePdfAtPage(
-    registeredPdf?.originalUrl ?? post.source_url,
+    registeredPdf?.view_url ?? post?.source_url,
     sourcePage,
   )
   const defaultTab =
@@ -36,15 +43,21 @@ export function BlogPostView({
       ? 'pdf'
       : 'blog'
   const articlePath = originalPdf
-    ? blogPostPath(paperId, post.source_type)
+    ? blogPostPath(paperId, post?.source_type ?? 'pdf')
     : undefined
-  const sourceLink = post.source_type === 'arxiv' ? post.source_url : undefined
+  const sourceLink = post?.source_type === 'arxiv' ? post.source_url : undefined
+  const blogGeneration = registeredPdf?.generations.find(
+    generation => generation.kind === 'blog',
+  )
+  const translationUrl = registeredPdf?.generations.find(
+    generation => generation.kind === 'translation',
+  )?.translation_url
 
   useEffect(() => {
     import('zenn-embed-elements')
   }, [])
 
-  const blogPanel = (
+  const blogPanel = post ? (
     <div className="mx-auto max-w-3xl">
       {(post.authors.length > 0 || sourceLink) && (
         <header className="mb-8 space-y-2">
@@ -71,6 +84,27 @@ export function BlogPostView({
         dangerouslySetInnerHTML={{ __html: post.contentHtml }}
       />
     </div>
+  ) : (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <h1 className="break-all text-2xl font-bold tracking-tight">
+        {registeredPdf?.file_name}
+      </h1>
+      <p role="status" className="text-sm text-muted-foreground">
+        ブログ:{' '}
+        {generationStatusLabel[blogGeneration?.status ?? 'not_requested']}
+      </p>
+      {blogGeneration?.status === 'failed' && (
+        <p className="break-words text-sm text-destructive">
+          {blogGeneration.error_message || '生成できませんでした。'}
+        </p>
+      )}
+      <Link
+        to={`/my-pdf/${paperId}`}
+        className="text-sm text-primary underline"
+      >
+        ブログの生成・進捗を確認
+      </Link>
+    </div>
   )
 
   const pdfPanel = (
@@ -92,14 +126,14 @@ export function BlogPostView({
         to={`/my-pdf/${paperId}?tab=translation`}
         className="text-sm text-primary underline"
       >
-        {registeredPdf.translationUrl
+        {translationUrl
           ? '日本語PDFのダウンロードへ'
           : '日本語PDFの作成・進捗を確認'}
       </Link>
-      {registeredPdf.translationUrl && (
+      {translationUrl && (
         <iframe
           title="日本語PDF"
-          src={registeredPdf.translationUrl}
+          src={translationUrl}
           className="min-h-0 w-full flex-1 border-0"
         />
       )}
@@ -151,7 +185,11 @@ export function BlogPostView({
             value="chat"
             className="mt-0 -mx-4 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border/40 data-[state=inactive]:hidden"
           >
-            <BlogPaperChat paperId={paperId} articlePath={articlePath} />
+            <BlogPaperChat
+              paperId={paperId}
+              articlePath={articlePath}
+              unavailableNotice={post ? undefined : CHAT_NEEDS_BLOG}
+            />
           </TabsContent>
         </Tabs>
       </div>
@@ -200,7 +238,11 @@ export function BlogPostView({
           minSize={20}
           className="min-h-0 overflow-hidden"
         >
-          <BlogPaperChat paperId={paperId} articlePath={articlePath} />
+          <BlogPaperChat
+            paperId={paperId}
+            articlePath={articlePath}
+            unavailableNotice={post ? undefined : CHAT_NEEDS_BLOG}
+          />
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>

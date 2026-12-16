@@ -566,10 +566,17 @@ const STARTER_QUESTIONS = [
 function ChatView(props: {
   paperId: string
   articlePath?: string
+  unavailableNotice?: string
   initialThreadId: string | null
   onThreadCreated: (id: string) => void
 }) {
-  const { paperId, initialThreadId, onThreadCreated, articlePath } = props
+  const {
+    paperId,
+    initialThreadId,
+    onThreadCreated,
+    articlePath,
+    unavailableNotice,
+  } = props
   const { isAnonymous, signInWithGoogle } = useAuth()
   const [input, setInput] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -626,6 +633,15 @@ function ChatView(props: {
               <div className="flex justify-start">
                 <Skeleton className="h-20 w-3/4 rounded-2xl" />
               </div>
+            </div>
+          ) : unavailableNotice ? (
+            <div className="flex flex-col items-center gap-4 py-10 text-center">
+              <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                <MessageSquareIcon className="size-6" aria-hidden />
+              </span>
+              <p role="status" className="text-sm text-muted-foreground">
+                {unavailableNotice}
+              </p>
             </div>
           ) : isAnonymous ? (
             <div className="flex flex-col items-center gap-4 py-10 text-center">
@@ -697,7 +713,7 @@ function ChatView(props: {
             value={input}
             onChange={setInput}
             busy={busy}
-            disabled={limitReached || isAnonymous}
+            disabled={limitReached || isAnonymous || Boolean(unavailableNotice)}
             onSubmit={submitChat}
           />
         </div>
@@ -709,9 +725,12 @@ function ChatView(props: {
 export function BlogPaperChat({
   paperId,
   articlePath,
+  unavailableNotice,
 }: {
   paperId: string
   articlePath?: string
+  /** Why questions cannot be asked yet; the input is disabled while it is set. */
+  unavailableNotice?: string
 }) {
   const [view, setView] = useState<'chat' | 'history'>('chat')
   const [searchParams, setSearchParams] = useSearchParams()
@@ -825,6 +844,7 @@ export function BlogPaperChat({
           key={chatKey}
           paperId={paperId}
           articlePath={articlePath}
+          unavailableNotice={unavailableNotice}
           initialThreadId={threadId}
           onThreadCreated={handleThreadCreated}
         />
