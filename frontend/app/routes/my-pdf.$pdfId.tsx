@@ -52,7 +52,10 @@ export async function clientAction({
   })
   if (data) return { error: undefined }
   if (response?.status === 429)
-    return { error: 'ブログの生成上限に達しました。' }
+    return {
+      error:
+        '今月の生成回数の上限に達しました。ブログと日本語PDFは同じ回数枠（無料プランは月10回、有料プランは月100回）を使います。',
+    }
   if (response?.status === 503)
     return { error: '現在、この生成機能は利用できません。' }
   return {

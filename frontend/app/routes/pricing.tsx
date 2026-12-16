@@ -62,7 +62,7 @@ export default function Pricing() {
             price="¥0"
             period="ずっと無料"
             features={[
-              'ブログ生成: 月10回',
+              'ブログ・日本語PDFの生成: 合わせて月10回',
               'チャット: 1日30メッセージ',
               'arXiv 論文の翻訳・閲覧',
             ]}
@@ -85,7 +85,7 @@ export default function Pricing() {
             highlight
             icon={<CrownIcon className="size-4" />}
             features={[
-              'ブログ生成: 月100回',
+              'ブログ・日本語PDFの生成: 合わせて月100回',
               'チャット: 無制限',
               '優先サポート',
             ]}
@@ -122,6 +122,28 @@ export default function Pricing() {
             }
           />
         </div>
+
+        <section
+          aria-labelledby="generation-count-heading"
+          className="mt-8 rounded-xl border border-border bg-muted/30 p-5 text-sm"
+        >
+          <h2 id="generation-count-heading" className="font-semibold">
+            生成の回数の数え方
+          </h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+            <li>
+              arXiv・PDF
+              からのブログ生成と、マイ論文の日本語PDF・ブログの作成は、同じ月の回数枠を使います。
+            </li>
+            <li>
+              同じ PDF からブログと日本語PDFを両方作ると、合わせて 2 回です。
+            </li>
+            <li>
+              失敗した生成は数えません。回数は毎月 1 日の午前 9
+              時（日本時間）にリセットされます。
+            </li>
+          </ul>
+        </section>
 
         <div className="mt-10 text-center text-xs text-muted-foreground">
           <button
