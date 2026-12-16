@@ -18,6 +18,7 @@ steps:
       - --file=backend/Dockerfile.render
       - --cache-from=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/backend:buildcache
       - --build-arg=BUILDKIT_INLINE_CACHE=1
+      - --build-arg=SOURCE_COMMIT=$COMMIT_SHA
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/backend:$COMMIT_SHA
       - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/backend:buildcache
       - backend

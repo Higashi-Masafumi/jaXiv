@@ -570,6 +570,18 @@ export type RedirectUrlResponse = {
 }
 
 /**
+ * SourceResponseSchema
+ */
+export type SourceResponseSchema = {
+  /**
+   * Commit
+   *
+   * Git commit of the running backend; null when it was built outside Cloud Build
+   */
+  commit: string | null
+}
+
+/**
  * SubscriptionPlan
  */
 export type SubscriptionPlan = 'free' | 'paid'
@@ -1674,6 +1686,23 @@ export type RequestGenerationApiV1PdfsPdfIdJobsPostResponses = {
 
 export type RequestGenerationApiV1PdfsPdfIdJobsPostResponse =
   RequestGenerationApiV1PdfsPdfIdJobsPostResponses[keyof RequestGenerationApiV1PdfsPdfIdJobsPostResponses]
+
+export type GetSourceApiV1SourceGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/api/v1/source'
+}
+
+export type GetSourceApiV1SourceGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: SourceResponseSchema
+}
+
+export type GetSourceApiV1SourceGetResponse =
+  GetSourceApiV1SourceGetResponses[keyof GetSourceApiV1SourceGetResponses]
 
 export type RootGetData = {
   body?: never

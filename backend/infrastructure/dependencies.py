@@ -93,6 +93,7 @@ from infrastructure.auth import (
 	get_user_id_from_payload,
 	verify_supabase_jwt,
 )
+from infrastructure.build_info import get_build_config
 from infrastructure.generation import get_generation_config
 from infrastructure.generation.layout_translation import LayoutTranslationHandler
 from infrastructure.generation.pdf_blog import PdfBlogHandler
@@ -803,6 +804,14 @@ def get_get_my_uploaded_pdf(
 		generation_job_repository=generation_job_repository,
 		generation_view_service=generation_view_service,
 	)
+
+
+# --------------------------------------
+# Source of the running build
+# --------------------------------------
+def get_source_commit() -> str | None:
+	"""The commit the running image was built from; ``None`` for a build outside Cloud Build."""
+	return get_build_config().source_commit or None
 
 
 # --------------------------------------
