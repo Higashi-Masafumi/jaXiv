@@ -4,7 +4,6 @@ import {
   BellIcon,
   ChevronRightIcon,
   CrownIcon,
-  FileTextIcon,
   FolderIcon,
   ImagesIcon,
   LogInIcon,
@@ -41,7 +40,6 @@ import { Button } from '~/components/ui/button'
 
 const NAV_ITEMS = [
   { title: 'arXiv', url: '/', icon: SparklesIcon },
-  { title: 'PDFから作成', url: '/pdf', icon: FileTextIcon },
   { title: 'ブログ一覧', url: '/blog', icon: ArchiveIcon },
   { title: '図面提案', url: '/figures', icon: ImagesIcon },
 ] as const
