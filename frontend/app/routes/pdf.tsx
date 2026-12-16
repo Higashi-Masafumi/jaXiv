@@ -176,6 +176,31 @@ export default function Pdf() {
               </div>
             )}
 
+            <p className="mt-3 text-xs text-muted-foreground">
+              ブログを作ると、原本のPDFと図の画像を保存します。記事はあなただけが見られますが、原本と図は推測しにくい
+              URL で配信しており、その URL を知っている人は開けます。PDF
+              は外部のサービス（Hugging Face 上の PDF 解析サービス、Google Cloud
+              の Vertex AI）に送ります。詳しくは
+              <Link
+                to="/terms"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline"
+              >
+                利用規約
+              </Link>
+              と
+              <Link
+                to="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline"
+              >
+                プライバシーポリシー
+              </Link>
+              をご覧ください。
+            </p>
+
             <GenerationSteps steps={steps} />
 
             {error === 'limit_exceeded' ? (
