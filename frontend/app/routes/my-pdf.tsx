@@ -20,6 +20,7 @@ import { BlogPostCard, PaperListCard } from '~/components/blog/blog-post-card'
 import { PageHeader } from '~/components/page-header'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { blogPostPath } from '~/lib/blog-path'
 import { generationStatusLabel } from '~/lib/pdf-generation'
 import type { Route } from './+types/my-pdf'
 
@@ -88,7 +89,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
     body: { file },
     signal: request.signal,
   })
-  if (data) return redirect(`/my-pdf/${data.pdf_id}`)
+  if (data) return redirect(blogPostPath(data.pdf_id, 'pdf'))
   return {
     error:
       response?.status === 401
@@ -200,7 +201,7 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
                           {data?.items.map(pdf => (
                             <li key={pdf.pdf_id}>
                               <PaperListCard
-                                to={`/my-pdf/${pdf.pdf_id}`}
+                                to={blogPostPath(pdf.pdf_id, 'pdf')}
                                 title={pdf.file_name}
                                 date={pdf.created_at}
                                 metadata={
