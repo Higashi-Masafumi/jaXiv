@@ -54,7 +54,7 @@ export async function clientLoader({
     ...blog.data,
     contentHtml: await markdownToHtml(blog.data.content),
   }
-  return { post, original: original.data }
+  return { post, original: original.data, fetchedAt: Date.now() }
 }
 
 export async function clientAction({
@@ -94,7 +94,7 @@ export default function PdfBlogPage({
   loaderData,
   params,
 }: Route.ComponentProps) {
-  const { post, original } = loaderData
+  const { post, original, fetchedAt } = loaderData
   const { state, revalidate } = useRevalidator()
   const active = original?.generations.some(isGenerationActive) ?? false
 
@@ -113,6 +113,7 @@ export default function PdfBlogPage({
       post={post}
       paperId={params.paperId}
       registeredPdf={original}
+      registeredPdfFetchedAt={fetchedAt}
     />
   )
 }
