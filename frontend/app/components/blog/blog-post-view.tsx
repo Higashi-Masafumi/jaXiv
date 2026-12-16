@@ -3,7 +3,6 @@ import { useRevalidator, useSearchParams } from 'react-router'
 import { BlogPaperChat } from '~/components/blog-paper-chat'
 import { GenerationCard } from '~/components/pdf-generation-card'
 import { Button } from '~/components/ui/button'
-import { Input } from '~/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import {
   ResizableHandle,
@@ -26,67 +25,49 @@ const CHAT_NEEDS_BLOG = 'ブログを生成すると、論文について質問�
 const SIGNED_URL_FRESH_MS = 8 * 60 * 1000
 
 /**
- * A registered PDF at a page. It keeps the URL it opened with: the status polls
- * bring newly signed URLs, which must not reload what is being read. It takes
- * the latest URL when it opens or the page changes, fetching a new one first
- * if the latest has nearly expired.
+ * A registered PDF, opened at a page. It keeps the URL it opened with: the
+ * status polls bring newly signed URLs, which must not reload what is being
+ * read. It takes the latest URL when it opens, fetching a new one first if the
+ * latest has nearly expired.
  */
 function PdfFrame({
   title,
   url,
   fetchedAt,
   page,
-  onPageChange,
 }: {
   title: string
   url: string
   fetchedAt: number
   page: number
-  onPageChange: (page: number) => void
 }) {
   const { state, revalidate } = useRevalidator()
-  const [shown, setShown] = useState<{ url: string; page: number }>()
+  const [shownUrl, setShownUrl] = useState<string>()
   const fresh = Date.now() - fetchedAt < SIGNED_URL_FRESH_MS
-  const needsUrl = shown?.page !== page
-  if (needsUrl && fresh) setShown({ url, page })
+  if (!shownUrl && fresh) setShownUrl(url)
 
   useEffect(() => {
-    if (needsUrl && !fresh && state === 'idle') void revalidate()
-  }, [needsUrl, fresh, state, revalidate])
+    if (!shownUrl && !fresh && state === 'idle') void revalidate()
+  }, [shownUrl, fresh, state, revalidate])
 
-  const pageInputId = `${title}-page`
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <label htmlFor={pageInputId}>ページ</label>
-        <Input
-          id={pageInputId}
-          type="number"
-          min={1}
-          value={page}
-          className="h-8 w-20"
-          onChange={event => {
-            const next = event.currentTarget.valueAsNumber
-            if (Number.isSafeInteger(next) && next >= 1) onPageChange(next)
-          }}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto"
-          disabled={state !== 'idle'}
-          onClick={() => {
-            setShown(undefined)
-            void revalidate()
-          }}
-        >
-          表示されないときは再読み込み
-        </Button>
-      </div>
-      {shown && !needsUrl ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        className="self-end"
+        disabled={state !== 'idle'}
+        onClick={() => {
+          setShownUrl(undefined)
+          void revalidate()
+        }}
+      >
+        表示されないときは再読み込み
+      </Button>
+      {shownUrl ? (
         <iframe
           title={title}
-          src={`${shown.url}#page=${shown.page}`}
+          src={`${shownUrl}#page=${page}`}
           className="min-h-0 w-full flex-1 border-0"
         />
       ) : (
@@ -127,8 +108,8 @@ export function BlogPostView({
       : originalPdf && citedPage
         ? 'pdf'
         : 'blog'
-  // The original and the Japanese PDF open at the same page.
-  const [page, setPage] = useState(citedPage ? sourcePage : 1)
+  // The original and the Japanese PDF open at the page a chat answer cited.
+  const page = citedPage ? sourcePage : 1
   const articlePath = originalPdf
     ? blogPostPath(paperId, post?.source_type ?? 'pdf')
     : undefined
@@ -212,7 +193,6 @@ export function BlogPostView({
           url={registeredPdf.view_url}
           fetchedAt={registeredPdfFetchedAt}
           page={page}
-          onPageChange={setPage}
         />
       ) : (
         <iframe
@@ -245,7 +225,6 @@ export function BlogPostView({
             url={translationGeneration.translation_url}
             fetchedAt={registeredPdfFetchedAt}
             page={page}
-            onPageChange={setPage}
           />
         )}
       </div>
