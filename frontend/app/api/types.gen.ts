@@ -47,30 +47,6 @@ export type BlogPostResponseSchema = {
 }
 
 /**
- * Body_generate_blog_from_pdf_api_v1_blog_pdf_post
- */
-export type BodyGenerateBlogFromPdfApiV1BlogPdfPost = {
-  /**
-   * File
-   *
-   * PDF file of the paper
-   */
-  file: Blob | File
-}
-
-/**
- * Body_generate_blog_from_pdf_stream_api_v1_blog_pdf_stream_post
- */
-export type BodyGenerateBlogFromPdfStreamApiV1BlogPdfStreamPost = {
-  /**
-   * File
-   *
-   * PDF file of the paper
-   */
-  file: Blob | File
-}
-
-/**
  * Body_register_pdf_api_v1_pdfs_post
  */
 export type BodyRegisterPdfApiV1PdfsPost = {
@@ -1114,57 +1090,6 @@ export type GetBlogApiV1BlogPaperIdGetResponses = {
 
 export type GetBlogApiV1BlogPaperIdGetResponse =
   GetBlogApiV1BlogPaperIdGetResponses[keyof GetBlogApiV1BlogPaperIdGetResponses]
-
-export type GenerateBlogFromPdfApiV1BlogPdfPostData = {
-  body: BodyGenerateBlogFromPdfApiV1BlogPdfPost
-  path?: never
-  query?: never
-  url: '/api/v1/blog/pdf'
-}
-
-export type GenerateBlogFromPdfApiV1BlogPdfPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type GenerateBlogFromPdfApiV1BlogPdfPostError =
-  GenerateBlogFromPdfApiV1BlogPdfPostErrors[keyof GenerateBlogFromPdfApiV1BlogPdfPostErrors]
-
-export type GenerateBlogFromPdfApiV1BlogPdfPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: BlogPostResponseSchema
-}
-
-export type GenerateBlogFromPdfApiV1BlogPdfPostResponse =
-  GenerateBlogFromPdfApiV1BlogPdfPostResponses[keyof GenerateBlogFromPdfApiV1BlogPdfPostResponses]
-
-export type GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostData = {
-  body: BodyGenerateBlogFromPdfStreamApiV1BlogPdfStreamPost
-  path?: never
-  query?: never
-  url: '/api/v1/blog/pdf/stream'
-}
-
-export type GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostError =
-  GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostErrors[keyof GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostErrors]
-
-export type GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: unknown
-}
 
 export type ChatWithPaperApiV1ChatPaperPaperIdPostData = {
   body: ChatRequest

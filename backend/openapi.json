@@ -459,85 +459,6 @@
         }
       }
     },
-    "/api/v1/blog/pdf": {
-      "post": {
-        "summary": "Generate Blog From Pdf",
-        "operationId": "generate_blog_from_pdf_api_v1_blog_pdf_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_generate_blog_from_pdf_api_v1_blog_pdf_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BlogPostResponseSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/blog/pdf/stream": {
-      "post": {
-        "summary": "Generate Blog From Pdf Stream",
-        "operationId": "generate_blog_from_pdf_stream_api_v1_blog_pdf_stream_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_generate_blog_from_pdf_stream_api_v1_blog_pdf_stream_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
     "/api/v1/chat/paper/{paper_id}": {
       "post": {
         "summary": "Chat with a paper using Gemini (SSE stream)",
@@ -1410,36 +1331,6 @@
           "updated_at"
         ],
         "title": "BlogPostResponseSchema"
-      },
-      "Body_generate_blog_from_pdf_api_v1_blog_pdf_post": {
-        "properties": {
-          "file": {
-            "type": "string",
-            "format": "binary",
-            "title": "File",
-            "description": "PDF file of the paper"
-          }
-        },
-        "type": "object",
-        "required": [
-          "file"
-        ],
-        "title": "Body_generate_blog_from_pdf_api_v1_blog_pdf_post"
-      },
-      "Body_generate_blog_from_pdf_stream_api_v1_blog_pdf_stream_post": {
-        "properties": {
-          "file": {
-            "type": "string",
-            "format": "binary",
-            "title": "File",
-            "description": "PDF file of the paper"
-          }
-        },
-        "type": "object",
-        "required": [
-          "file"
-        ],
-        "title": "Body_generate_blog_from_pdf_stream_api_v1_blog_pdf_stream_post"
       },
       "Body_register_pdf_api_v1_pdfs_post": {
         "properties": {

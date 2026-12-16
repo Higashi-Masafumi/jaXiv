@@ -11,7 +11,7 @@ import subprocess
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -1008,23 +1008,39 @@ def test_pdf_blog_retry_publishes_one_private_article_and_one_index_revision(
 	current_user.user_id = owner
 
 
-def test_legacy_pdf_and_queue_admission_share_capacity_during_worker_retry(
+def test_arxiv_and_queue_admission_share_capacity_during_worker_retry(
 	pdf_api: TestClient,
 	db: PgConnection,
 	session_factory: async_sessionmaker[AsyncSession],
 	current_user: CurrentUser,
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	from unittest.mock import AsyncMock
+	"""An arXiv blog generation holds the user's admission while it generates, so a queue request
+	made meanwhile is judged after it; a job retried by the worker is not charged again. The
+	month's articles count too. (#185 moved this check off the retired PDF upload endpoint.)"""
+	from unittest.mock import AsyncMock, MagicMock
 
-	from domain.entities.pdf_paper import PdfPaperMetadata
-	from domain.gateways import IPdfBlogPostGenerator, IPdfChunkAnalyzer, IPdfFigureAnalyzer
+	from pydantic import HttpUrl
+
+	from domain.entities.arxiv import ArxivPaperMetadata
+	from domain.gateways import (
+		IArxivSourceFetcher,
+		IBlogPostGenerator,
+		IImageEmbedder,
+		IPdfChunkAnalyzer,
+	)
 	from domain.repositories import IFigureStorageRepository
+	from domain.value_objects import ArxivPaperId
 	from infrastructure.dependencies import (
+		get_arxiv_source_fetcher,
+		get_auth_user,
+		get_blog_post_generator,
 		get_figure_chunk_repository,
 		get_figure_storage_repository,
-		get_pdf_blog_post_generator,
+		get_image_embedder,
 		get_pdf_chunk_analyzer,
-		get_pdf_figure_analyzer,
+		get_required_auth_user,
 		get_text_chunk_repository,
 	)
 
@@ -1037,43 +1053,55 @@ def test_legacy_pdf_and_queue_admission_share_capacity_during_worker_retry(
 			(str(current_user.user_id),),
 		)
 
+	monkeypatch.setenv('OUTPUT_DIR', str(tmp_path))
+	paper_id = ArxivPaperId('2401.00001')
+	fetcher = MagicMock(spec=IArxivSourceFetcher)
+	fetcher.fetch_paper_metadata.return_value = ArxivPaperMetadata(
+		paper_id=paper_id,
+		title='Queued after arXiv',
+		summary='',
+		published_date=datetime(2024, 1, 1, tzinfo=UTC),
+		authors=[],
+		source_url=HttpUrl('https://arxiv.org/pdf/2401.00001'),
+	)
+	fetcher.fetch_tex_source.side_effect = lambda paper_id, output_dir: (
+		Path(output_dir, paper_id.root).mkdir(parents=True, exist_ok=True)
+	)
+	storage = AsyncMock(spec=IFigureStorageRepository)
+	storage.upload_figures.return_value = {}
+	chunk_analyzer = AsyncMock(spec=IPdfChunkAnalyzer)
+	chunk_analyzer.analyze_chunks_from_url.return_value = []
+	image_embedder = AsyncMock(spec=IImageEmbedder)
+	image_embedder.embed_images.return_value = []
+	generator = AsyncMock(spec=IBlogPostGenerator)
 	app = pdf_api.app
 	assert isinstance(app, FastAPI)
-	figure_analyzer = AsyncMock(spec=IPdfFigureAnalyzer)
-	figure_analyzer.analyze_figures.return_value = []
-	chunk_analyzer = AsyncMock(spec=IPdfChunkAnalyzer)
-	chunk_analyzer.analyze_chunks.return_value = []
-	storage = AsyncMock(spec=IFigureStorageRepository)
-	storage.upload_pdf.return_value = None
-	generator = AsyncMock(spec=IPdfBlogPostGenerator)
-	app.dependency_overrides[get_pdf_blog_post_generator] = lambda: generator
-	app.dependency_overrides[get_pdf_figure_analyzer] = lambda: figure_analyzer
-	app.dependency_overrides[get_pdf_chunk_analyzer] = lambda: chunk_analyzer
+	# The arXiv endpoint also serves signed-out readers; here it is the signed-in test user.
+	app.dependency_overrides[get_auth_user] = app.dependency_overrides[get_required_auth_user]
+	app.dependency_overrides[get_arxiv_source_fetcher] = lambda: fetcher
+	app.dependency_overrides[get_blog_post_generator] = lambda: generator
 	app.dependency_overrides[get_figure_storage_repository] = lambda: storage
+	app.dependency_overrides[get_pdf_chunk_analyzer] = lambda: chunk_analyzer
+	app.dependency_overrides[get_image_embedder] = lambda: image_embedder
 	app.dependency_overrides[get_text_chunk_repository] = lambda: AsyncMock()
 	app.dependency_overrides[get_figure_chunk_repository] = lambda: AsyncMock()
 	handler = FakeHandler(GenerationKind.BLOG, [RetryableGenerationError('timeout', 'retry'), None])
 	worker = _worker(session_factory, [handler])
 
 	async def scenario() -> tuple[httpx.Response, httpx.Response]:
-		legacy_started = asyncio.Event()
-		release_legacy = asyncio.Event()
+		arxiv_started = asyncio.Event()
+		release_arxiv = asyncio.Event()
 
-		async def generate(*args: object, **kwargs: object) -> tuple[PdfPaperMetadata, str]:
-			legacy_started.set()
-			await release_legacy.wait()
-			return PdfPaperMetadata(title='Legacy PDF'), '# Legacy PDF'
+		async def generate(**_: object) -> str:
+			arxiv_started.set()
+			await release_arxiv.wait()
+			return '# Queued after arXiv'
 
-		generator.generate_from_pdf.side_effect = generate
+		generator.generate.side_effect = generate
 		transport = httpx.ASGITransport(app=app)
 		async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
-			legacy = asyncio.create_task(
-				client.post(
-					'/api/v1/blog/pdf',
-					files={'file': ('legacy.pdf', pdf_samples.text_pdf(), 'application/pdf')},
-				)
-			)
-			await asyncio.wait_for(legacy_started.wait(), timeout=5)
+			arxiv = asyncio.create_task(client.post(f'/api/v1/blog/arxiv/{paper_id.root}'))
+			await asyncio.wait_for(arxiv_started.wait(), timeout=5)
 			queued = asyncio.create_task(
 				client.post(f'/api/v1/pdfs/{pdf_id}/jobs', json={'kind': 'translation'})
 			)
@@ -1081,16 +1109,70 @@ def test_legacy_pdf_and_queue_admission_share_capacity_during_worker_retry(
 				assert await worker.process_next_message()
 				assert await worker.process_next_message()
 			finally:
-				release_legacy.set()
-			return await legacy, await queued
+				release_arxiv.set()
+			return await arxiv, await queued
 
-	legacy, queued = asyncio.run(scenario())
-	assert legacy.status_code == 200
+	arxiv, queued = asyncio.run(scenario())
+	assert arxiv.status_code == 200
 	assert queued.status_code == 429
 	assert queued.json()['detail'] == {'reason': 'limit_exceeded', 'monthly': 10}
 	assert _job(db, job_id)[:3] == ('succeeded', 2, 100)
 	assert _count(db, 'SELECT count(*) FROM generation_jobs') == 1
 	assert pdf_api.get('/api/v1/blog/my/generation-count').json()['monthly'] == 10
+
+
+# region #185: the retired PDF upload endpoints
+
+
+@pytest.mark.parametrize('path', ['/api/v1/blog/pdf', '/api/v1/blog/pdf/stream'])
+def test_retired_pdf_upload_endpoints_store_and_charge_nothing(
+	pdf_api: TestClient, db: PgConnection, path: str
+) -> None:
+	tables = ('documents', 'generation_jobs', 'blogpostcontentmodel', 'pgmq.q_generation')
+	before = [_count(db, f'SELECT count(*) FROM {table}') for table in tables]
+	monthly = pdf_api.get('/api/v1/blog/my/generation-count').json()['monthly']
+
+	response = pdf_api.post(
+		path, files={'file': ('paper.pdf', pdf_samples.text_pdf(), 'application/pdf')}
+	)
+
+	assert response.status_code in {404, 405}
+	assert [_count(db, f'SELECT count(*) FROM {table}') for table in tables] == before
+	assert pdf_api.get('/api/v1/blog/my/generation-count').json()['monthly'] == monthly
+	app = pdf_api.app
+	assert isinstance(app, FastAPI)
+	assert path not in app.openapi()['paths']
+
+
+def test_legacy_pdf_article_stays_owner_only_with_its_original_and_figures(
+	pdf_api: TestClient, db: PgConnection, current_user: CurrentUser
+) -> None:
+	"""An article made by the retired endpoint, with no registered PDF, still opens for its owner
+	only, keeping its links to the original and the figures."""
+	paper_id = f'pdf-{uuid.uuid4().hex}'
+	source_url = f'https://figures.example/{paper_id}/source.pdf'
+	figure_url = f'https://figures.example/{paper_id}/figure-1.png'
+	owner = current_user.user_id
+	with db.cursor() as cur:
+		cur.execute(
+			"""INSERT INTO blogpostcontentmodel
+				(id, paper_id, content, title, source_url, source_type, user_id, created_at, updated_at)
+			VALUES (gen_random_uuid(), %s, %s, 'Legacy PDF', %s, 'pdf', %s, now(), now())""",
+			(paper_id, f'# Legacy PDF\n\n![Figure 1]({figure_url})', source_url, str(owner)),
+		)
+
+	article = pdf_api.get(f'/api/v1/blog/{paper_id}')
+	assert article.status_code == 200
+	assert article.json()['source_url'] == source_url
+	assert figure_url in article.json()['content']
+	assert pdf_api.get(f'/api/v1/pdfs/{paper_id}').status_code == 404
+
+	current_user.user_id = uuid.uuid4()
+	assert pdf_api.get(f'/api/v1/blog/{paper_id}').status_code == 404
+	current_user.user_id = owner
+
+
+# endregion
 
 
 # region S1-S3 (#136): wake-up from Supabase pg_cron
