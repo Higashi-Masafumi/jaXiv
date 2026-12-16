@@ -1,11 +1,9 @@
 import os
-import tempfile
 import uuid
-from pathlib import Path as FilePath
 from contextlib import aclosing
-from typing import IO, Annotated
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from sse_starlette import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
@@ -14,8 +12,6 @@ from domain.value_objects.blog_reader import AnonymousBlogReader, BlogReader
 from domain.value_objects.user_id import UserId
 
 from application.usecase import (
-	GenerateBlogPostFromPdfSSEUseCase,
-	GenerateBlogPostFromPdfUseCase,
 	GenerateBlogPostSSEUseCase,
 	GenerateBlogPostUseCase,
 	GetBlogPostUseCase,
@@ -36,11 +32,9 @@ from controller.schemas.rag_response import (
 	RagSearchTextResponseSchema,
 )
 from domain.value_objects.arxiv_paper_id import ArxivPaperId
-from libs import DOWNLOAD_CHUNK_SIZE
 from infrastructure.dependencies import (
 	get_auth_user,
 	get_generate_blog_post,
-	get_generate_blog_post_from_pdf,
 	get_get_blog_post,
 	get_get_my_generation_count,
 	get_list_blog_posts,
@@ -51,7 +45,6 @@ from infrastructure.dependencies import (
 	get_required_auth_user,
 	get_required_user_id,
 	get_sse_generate_blog_post,
-	get_sse_generate_blog_post_from_pdf,
 )
 
 router = APIRouter(prefix='/api/v1/blog')
@@ -62,17 +55,6 @@ def _get_output_dir() -> str:
 	if not os.path.exists(output_dir):
 		os.makedirs(output_dir)
 	return output_dir
-
-
-async def _spool_to_disk(upload: UploadFile, dest: IO[bytes]) -> None:
-	"""Copy an upload into ``dest`` in chunks and close it.
-
-	``await upload.read()`` would pull the entire PDF into memory, undoing the
-	spooling Starlette already does for large uploads.
-	"""
-	while chunk := await upload.read(DOWNLOAD_CHUNK_SIZE):
-		dest.write(chunk)
-	dest.close()
 
 
 @router.get('/', response_model=PaginatedBlogPostResponseSchema)
@@ -211,62 +193,3 @@ async def get_blog(
 	if blog_post.source_type.is_pdf:
 		response.headers['Cache-Control'] = 'private, no-store'
 	return BlogPostResponseSchema.from_entity(blog_post)
-
-
-@router.post('/pdf', response_model=BlogPostResponseSchema)
-async def generate_blog_from_pdf(
-	file: Annotated[UploadFile, File(description='PDF file of the paper')],
-	generate_blog_post_from_pdf: Annotated[
-		GenerateBlogPostFromPdfUseCase, Depends(get_generate_blog_post_from_pdf)
-	],
-	auth_user: Annotated[AuthUser, Depends(get_required_auth_user)],
-) -> BlogPostResponseSchema:
-	if not file.filename or not file.filename.lower().endswith('.pdf'):
-		raise HTTPException(status_code=400, detail='Uploaded file must be a PDF.')
-
-	tmp = tempfile.NamedTemporaryFile(suffix='.pdf', delete=False)
-	pdf_path = FilePath(tmp.name)
-	try:
-		await _spool_to_disk(file, tmp)
-
-		blog_post = await generate_blog_post_from_pdf.execute(
-			pdf_path=pdf_path, auth_user=auth_user
-		)
-		return BlogPostResponseSchema.from_entity(blog_post)
-	finally:
-		pdf_path.unlink(missing_ok=True)
-
-
-@router.post('/pdf/stream', response_class=EventSourceResponse)
-async def generate_blog_from_pdf_stream(
-	file: Annotated[UploadFile, File(description='PDF file of the paper')],
-	generate_blog_post_from_pdf: Annotated[
-		GenerateBlogPostFromPdfSSEUseCase, Depends(get_sse_generate_blog_post_from_pdf)
-	],
-	auth_user: Annotated[AuthUser, Depends(get_required_auth_user)],
-) -> EventSourceResponse:
-	if not file.filename or not file.filename.lower().endswith('.pdf'):
-		raise HTTPException(status_code=400, detail='Uploaded file must be a PDF.')
-
-	tmp = tempfile.NamedTemporaryFile(suffix='.pdf', delete=False)
-	pdf_path = FilePath(tmp.name)
-	await _spool_to_disk(file, tmp)
-
-	async def run_workflow():
-		try:
-			async with aclosing(
-				generate_blog_post_from_pdf.execute(pdf_path=pdf_path, auth_user=auth_user)
-			) as iterator:
-				async for chunk in iterator:
-					if chunk.type == 'intermediate':
-						yield ServerSentEvent(data=chunk.to_json_string())
-					elif chunk.type == 'complete':
-						yield ServerSentEvent(data=chunk.to_json_string())
-						return
-					elif chunk.type == 'error':
-						yield ServerSentEvent(data=chunk.to_json_string())
-						return
-		finally:
-			pdf_path.unlink(missing_ok=True)
-
-	return EventSourceResponse(run_workflow(), ping=10)

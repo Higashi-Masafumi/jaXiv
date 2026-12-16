@@ -27,12 +27,6 @@ import type {
   GenerateBlogApiV1BlogArxivArxivPaperIdPostData,
   GenerateBlogApiV1BlogArxivArxivPaperIdPostErrors,
   GenerateBlogApiV1BlogArxivArxivPaperIdPostResponses,
-  GenerateBlogFromPdfApiV1BlogPdfPostData,
-  GenerateBlogFromPdfApiV1BlogPdfPostErrors,
-  GenerateBlogFromPdfApiV1BlogPdfPostResponses,
-  GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostData,
-  GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostErrors,
-  GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostResponses,
   GenerateBlogStreamApiV1BlogArxivArxivPaperIdStreamGetData,
   GenerateBlogStreamApiV1BlogArxivArxivPaperIdStreamGetErrors,
   GenerateBlogStreamApiV1BlogArxivArxivPaperIdStreamGetResponses,
@@ -287,55 +281,6 @@ export const getBlogApiV1BlogPaperIdGet = <
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/blog/{paper_id}',
     ...options,
-  })
-
-/**
- * Generate Blog From Pdf
- */
-export const generateBlogFromPdfApiV1BlogPdfPost = <
-  ThrowOnError extends boolean = false,
->(
-  options: Options<GenerateBlogFromPdfApiV1BlogPdfPostData, ThrowOnError>,
-) =>
-  (options.client ?? client).post<
-    GenerateBlogFromPdfApiV1BlogPdfPostResponses,
-    GenerateBlogFromPdfApiV1BlogPdfPostErrors,
-    ThrowOnError
-  >({
-    ...formDataBodySerializer,
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/blog/pdf',
-    ...options,
-    headers: {
-      'Content-Type': null,
-      ...options.headers,
-    },
-  })
-
-/**
- * Generate Blog From Pdf Stream
- */
-export const generateBlogFromPdfStreamApiV1BlogPdfStreamPost = <
-  ThrowOnError extends boolean = false,
->(
-  options: Options<
-    GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostData,
-    ThrowOnError
-  >,
-) =>
-  (options.client ?? client).post<
-    GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostResponses,
-    GenerateBlogFromPdfStreamApiV1BlogPdfStreamPostErrors,
-    ThrowOnError
-  >({
-    ...formDataBodySerializer,
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/api/v1/blog/pdf/stream',
-    ...options,
-    headers: {
-      'Content-Type': null,
-      ...options.headers,
-    },
   })
 
 /**
