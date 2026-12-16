@@ -1,11 +1,17 @@
 import markdownToHtml from 'zenn-markdown-html'
 import { BookOpenIcon } from 'lucide-react'
+import { useEffect } from 'react'
+import { useRevalidator } from 'react-router'
 import {
   getBlogApiV1BlogPaperIdGet,
   getMyPdfApiV1PdfsPdfIdGet,
 } from '~/api/sdk.gen'
 import { BlogPostView } from '~/components/blog/blog-post-view'
+import { requestGeneration } from '~/components/pdf-generation-card'
+import { isGenerationActive } from '~/lib/pdf-generation'
 import type { Route } from './+types/blog.pdf.$paperId'
+
+const POLL_INTERVAL_MS = 3000
 
 // The API answers these when the ID is not this user's (or does not exist): the
 // same "not found" for both, so other users' PDFs cannot be told apart from
@@ -32,11 +38,18 @@ export async function clientLoader({
     }),
   ])
   // A temporary failure must not read as "no article yet" or "not found". A
-  // network error leaves no response at all.
-  for (const { data, response } of [blog, original]) {
-    if (!data && !(response && NOT_FOUND_STATUSES.has(response.status)))
-      throw new Response('PDF blog unavailable', { status: 503 })
-  }
+  // network error leaves no response at all. When only the article fails, the
+  // registered PDF's generation status still tells whether it exists; the page
+  // then offers to fetch it again.
+  const unavailable = ({
+    data,
+    response,
+  }: {
+    data?: unknown
+    response?: Response
+  }) => !data && !(response && NOT_FOUND_STATUSES.has(response.status))
+  if (unavailable(original) || (unavailable(blog) && !original.data))
+    throw new Response('PDF blog unavailable', { status: 503 })
   if (!blog.data && !original.data)
     throw new Response('Blog post not found', { status: 404 })
   const post = blog.data && {
@@ -44,6 +57,13 @@ export async function clientLoader({
     contentHtml: await markdownToHtml(blog.data.content),
   }
   return { post, original: original.data }
+}
+
+export async function clientAction({
+  params,
+  request,
+}: Route.ClientActionArgs) {
+  return requestGeneration(params.paperId, request)
 }
 
 export function HydrateFallback() {
@@ -77,6 +97,17 @@ export default function PdfBlogPage({
   params,
 }: Route.ComponentProps) {
   const { post, original } = loaderData
+  const { state, revalidate } = useRevalidator()
+  const active = original?.generations.some(isGenerationActive) ?? false
+
+  // While a generation runs, fetch the status (and the article once it is done)
+  // again; the open tab stays as it is.
+  useEffect(() => {
+    if (!active || state !== 'idle') return
+    const timer = window.setTimeout(() => void revalidate(), POLL_INTERVAL_MS)
+    return () => window.clearTimeout(timer)
+  }, [active, state, revalidate])
+
   // A new ID starts from scratch, so nothing from the previous paper (or chat) stays.
   return (
     <BlogPostView
