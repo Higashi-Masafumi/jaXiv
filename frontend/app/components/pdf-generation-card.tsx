@@ -7,6 +7,7 @@ import {
 } from '~/api/sdk.gen'
 import type { GenerationDetailSchema } from '~/api/types.gen'
 import { Button } from '~/components/ui/button'
+import { Progress } from '~/components/ui/progress'
 import { generationStatusLabel, isGenerationActive } from '~/lib/pdf-generation'
 
 export type GenerationRequestResult = { error?: string }
@@ -53,6 +54,7 @@ export function GenerationCard({
 }) {
   const fetcher = useFetcher<GenerationRequestResult>()
   const blog = generation.kind === 'blog'
+  const name = blog ? 'ブログ' : '日本語PDF'
   const active = isGenerationActive(generation)
   const failed = generation.status === 'failed'
   const succeeded = generation.status === 'succeeded'
@@ -77,19 +79,21 @@ export function GenerationCard({
   }
 
   return (
-    <section
-      aria-label={blog ? 'ブログ' : '日本語PDF'}
-      className="space-y-3 rounded-lg border p-4"
-    >
+    <section aria-label={name} className="space-y-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">{blog ? 'ブログ' : '日本語PDF'}</h2>
+        <h2 className="font-semibold">{name}</h2>
         <span role="status" className="text-sm text-muted-foreground">
           {generationStatusLabel[generation.status]}
-          {generation.status === 'running' &&
-            generation.progress != null &&
-            ` ${generation.progress}%`}
         </span>
       </div>
+      {generation.status === 'running' && generation.progress != null && (
+        <div className="flex items-center gap-3">
+          <Progress value={generation.progress} aria-label={`${name}の進捗`} />
+          <span className="text-sm tabular-nums text-muted-foreground">
+            {generation.progress}%
+          </span>
+        </div>
+      )}
       {active && (
         <p className="text-sm text-muted-foreground">
           画面を閉じても処理は続きます。
