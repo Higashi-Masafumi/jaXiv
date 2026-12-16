@@ -21,8 +21,6 @@ from application.usecase import (
 	ChatWithPaperUseCase,
 	DeleteChatThreadUseCase,
 	DrainGenerationQueueUseCase,
-	GenerateBlogPostFromPdfSSEUseCase,
-	GenerateBlogPostFromPdfUseCase,
 	GenerateBlogPostSSEUseCase,
 	GenerateBlogPostUseCase,
 	GetBlogPostUseCase,
@@ -550,58 +548,6 @@ def get_sse_generate_blog_post(
 		figure_storage_repository=figure_storage_repository,
 		chunk_analyzer=chunk_analyzer,
 		image_embedder=image_embedder,
-		text_chunk_repository=text_chunk_repository,
-		figure_chunk_repository=figure_chunk_repository,
-		usage_repository=usage_repository,
-	)
-
-
-async def get_generate_blog_post_from_pdf(
-	blog_post_unit_of_work: Annotated[BlogPostUnitOfWork, Depends(get_sse_blog_post_unit_of_work)],
-	blog_post_generator: Annotated[IPdfBlogPostGenerator, Depends(get_pdf_blog_post_generator)],
-	figure_analyzer: Annotated[IPdfFigureAnalyzer, Depends(get_pdf_figure_analyzer)],
-	figure_storage_repository: Annotated[
-		IFigureStorageRepository, Depends(get_figure_storage_repository)
-	],
-	chunk_analyzer: Annotated[IPdfChunkAnalyzer, Depends(get_pdf_chunk_analyzer)],
-	text_chunk_repository: Annotated[ITextChunkRepository, Depends(get_text_chunk_repository)],
-	figure_chunk_repository: Annotated[
-		IFigureChunkRepository, Depends(get_figure_chunk_repository)
-	],
-	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
-) -> GenerateBlogPostFromPdfUseCase:
-	return GenerateBlogPostFromPdfUseCase(
-		blog_post_unit_of_work=blog_post_unit_of_work,
-		blog_post_generator=blog_post_generator,
-		figure_analyzer=figure_analyzer,
-		figure_storage_repository=figure_storage_repository,
-		chunk_analyzer=chunk_analyzer,
-		text_chunk_repository=text_chunk_repository,
-		figure_chunk_repository=figure_chunk_repository,
-		usage_repository=usage_repository,
-	)
-
-
-def get_sse_generate_blog_post_from_pdf(
-	blog_post_unit_of_work: Annotated[BlogPostUnitOfWork, Depends(get_sse_blog_post_unit_of_work)],
-	blog_post_generator: Annotated[IPdfBlogPostGenerator, Depends(get_pdf_blog_post_generator)],
-	figure_analyzer: Annotated[IPdfFigureAnalyzer, Depends(get_pdf_figure_analyzer)],
-	figure_storage_repository: Annotated[
-		IFigureStorageRepository, Depends(get_figure_storage_repository)
-	],
-	chunk_analyzer: Annotated[IPdfChunkAnalyzer, Depends(get_pdf_chunk_analyzer)],
-	text_chunk_repository: Annotated[ITextChunkRepository, Depends(get_text_chunk_repository)],
-	figure_chunk_repository: Annotated[
-		IFigureChunkRepository, Depends(get_figure_chunk_repository)
-	],
-	usage_repository: Annotated[IUsageRepository, Depends(get_usage_repository)],
-) -> GenerateBlogPostFromPdfSSEUseCase:
-	return GenerateBlogPostFromPdfSSEUseCase(
-		blog_post_unit_of_work=blog_post_unit_of_work,
-		blog_post_generator=blog_post_generator,
-		figure_analyzer=figure_analyzer,
-		figure_storage_repository=figure_storage_repository,
-		chunk_analyzer=chunk_analyzer,
 		text_chunk_repository=text_chunk_repository,
 		figure_chunk_repository=figure_chunk_repository,
 		usage_repository=usage_repository,
