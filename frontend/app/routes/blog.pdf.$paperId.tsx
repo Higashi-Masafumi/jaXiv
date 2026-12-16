@@ -37,18 +37,16 @@ export async function clientLoader({
       cache: 'no-store',
     }),
   ])
-  // A temporary failure must not read as "no article yet" or "not found". A
-  // network error leaves no response at all. When only the article fails, the
-  // registered PDF's generation status still tells whether it exists; the page
-  // then offers to fetch it again.
-  const unavailable = ({
-    data,
-    response,
-  }: {
-    data?: unknown
-    response?: Response
-  }) => !data && !(response && NOT_FOUND_STATUSES.has(response.status))
-  if (unavailable(original) || (unavailable(blog) && !original.data))
+  // Whether each request failed for a reason other than "not found": a server
+  // error, or a network error that left no response at all. Such a failure must
+  // not read as "no article yet" or "not found".
+  const originalFailed =
+    !original.data && !NOT_FOUND_STATUSES.has(original.response?.status ?? 0)
+  const blogFailed =
+    !blog.data && !NOT_FOUND_STATUSES.has(blog.response?.status ?? 0)
+  // When only the article fails, the registered PDF's generation status still
+  // tells whether it exists, and the page offers to fetch it again.
+  if (originalFailed || (blogFailed && !original.data))
     throw new Response('PDF blog unavailable', { status: 503 })
   if (!blog.data && !original.data)
     throw new Response('Blog post not found', { status: 404 })
