@@ -138,6 +138,7 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
                   accept=".pdf,application/pdf"
                   disabled={uploading}
                   required
+                  aria-describedby="my-pdf-data-notice"
                   onChange={event => {
                     setSelected(Boolean(event.currentTarget.files?.length))
                     setShowError(false)
@@ -147,6 +148,32 @@ export default function MyPdf({ loaderData }: Route.ComponentProps) {
                   {uploading ? '登録中…' : '登録する'}
                 </Button>
               </div>
+              <p
+                id="my-pdf-data-notice"
+                className="mt-2 text-xs text-muted-foreground"
+              >
+                登録したPDFは、後から日本語PDFやブログを作れるよう、あなただけが見られる場所に保存します。日本語PDFの作成では本文のテキストを、ブログの生成ではPDFを、外部のサービス（Google
+                Cloud の Vertex AI、Hugging Face 上の PDF
+                解析サービス）に送ります。詳しくは
+                <Link
+                  to="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary underline"
+                >
+                  利用規約
+                </Link>
+                と
+                <Link
+                  to="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary underline"
+                >
+                  プライバシーポリシー
+                </Link>
+                をご覧ください。
+              </p>
               <div role="status" className="sr-only">
                 {uploading ? 'PDFを登録中です。' : ''}
               </div>
