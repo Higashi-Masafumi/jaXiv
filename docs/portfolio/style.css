@@ -1,0 +1,40 @@
+@page { size: A4; margin: 13mm 14mm 12mm; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+	font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', sans-serif;
+	font-size: 8.5pt; line-height: 1.6; color: #222; margin: 0; max-width: none;
+}
+header h1.title { font-size: 15pt; margin: 0 0 1mm; }
+.links { font-size: 8pt; color: #555; margin: 0 0 3mm; }
+h2 { font-size: 12pt; border-bottom: 1px solid #222; padding-bottom: 1mm; margin: 4mm 0 2mm; }
+h3 { font-size: 9.8pt; margin: 3.4mm 0 1mm; }
+p { margin: 0 0 1.6mm; }
+ul { margin: 0 0 1.6mm; padding-left: 5mm; }
+li { margin: .6mm 0; }
+table { border-collapse: collapse; width: 100%; margin: 1mm 0 2mm; }
+th, td { border: 1px solid #bbb; padding: .8mm 2mm; text-align: left; }
+th { background: #f2f2f2; }
+col { width: auto !important; }
+td:first-child, th:first-child { width: 24mm; }
+figure { margin: 2mm 0; text-align: center; }
+figure img { max-width: 100%; border: 1px solid #ccc; }
+figcaption { font-size: 7.8pt; color: #555; margin-top: 1mm; }
+img[src$='.svg'] { border: 0; width: 100%; }
+table { clear: both; }
+.pagebreak { break-after: page; }
+.uis { display: grid; grid-template-columns: 30% 1fr; gap: 4mm; align-items: start; margin-top: 2mm; }
+.uis figure { margin: 0; }
+body{font-size:9.4pt;color:#222;line-height:1.65}
+h2{break-before:page;margin:0 0 4mm;color:#222;font-size:10pt;border-bottom:2px solid}
+h2:first-child{break-before:auto}
+h1{font-size:16pt;margin:0 0 3mm}
+h3{font-size:11pt;color:#222;margin:4mm 0 1.5mm}
+figure img{max-height:86mm}
+.uis img{max-height:48mm}
+table{margin-bottom:3mm}
+td,th{border:0;border-bottom:1px solid #ccc;padding:1.6mm 2mm}
+th,td:first-child{background:#f4f4f4}
+td:first-child{font-weight:bold}
+a{color:#222;font-size:8.5pt}
+li{margin:1.5mm 0}
+img[src$=".svg"] { display:block; max-height:none; }
