@@ -40,3 +40,7 @@ li{margin:1.5mm 0}
 img[src$=".svg"] { display:block; max-height:none; }
 img[src$="ai-flow.svg"] { width: 90%; margin: auto; }
 h3:has(+ p > img[src$=".svg"]), p:has(> img[src$=".svg"]) { margin: 1mm 0; }
+
+.design-review { break-before: page; font-size: 10.2pt; line-height: 1.72; }
+.design-review h3 { margin-top: 5mm; }
+.design-review p { margin-bottom: 2.5mm; }
