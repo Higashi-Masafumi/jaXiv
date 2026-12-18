@@ -38,3 +38,5 @@ td:first-child{font-weight:bold}
 a{color:#222;font-size:8.5pt}
 li{margin:1.5mm 0}
 img[src$=".svg"] { display:block; max-height:none; }
+img[src$="ai-flow.svg"] { width: 90%; margin: auto; }
+h3:has(+ p > img[src$=".svg"]), p:has(> img[src$=".svg"]) { margin: 1mm 0; }
