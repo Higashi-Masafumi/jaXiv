@@ -40,3 +40,7 @@ terraform.rc
 pdf_analysis/.cache/
 # エージェントの動作確認証跡（PRに添付するだけでコミットしない）
 .agent/
+
+# docs/portfolio: pandoc の中間 HTML（PDF 再生成時に作られる）
+docs/portfolio/jaxiv-q6.html
+docs/portfolio/diagrams/*.svg
