@@ -13,7 +13,14 @@ import {
   SquareIcon,
   Trash2Icon,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { useAuth } from '~/contexts/auth-context'
@@ -56,7 +63,8 @@ import {
 import { cn } from '~/lib/utils'
 import {
   chatCitationIndex,
-  resolveChatCitation,
+  normalizeChatCitations,
+  resolveChatCitations,
   type ChatCitation,
 } from '~/lib/chat-citations'
 import { type PaperChatMessage, usePaperChat } from '~/hooks/use-paper-chat'
@@ -272,44 +280,59 @@ function AssistantMessage({
                   key={i}
                   variant="default"
                   renderLink={({ href, children, title }) => {
-                    const source = resolveChatCitation(
+                    const chips = resolveChatCitations(
                       href,
                       citations,
                       articlePath,
                     )
-                    if (!source)
+                    if (!chips)
                       return (
                         <a href={href} title={title}>
                           {children}
                         </a>
                       )
-                    const label = source.href ? (
-                      <Link
-                        to={source.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {source.label}
-                      </Link>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        {source.label}
-                      </span>
-                    )
-                    if (!source.excerpt) return label
-                    return (
-                      <Tooltip>
-                        <TooltipTrigger asChild>{label}</TooltipTrigger>
-                        <TooltipContent className="max-w-sm">
-                          <p className="line-clamp-6 whitespace-pre-line">
-                            {source.excerpt}
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
-                    )
+                    return chips.map((source, chipIndex) => {
+                      const label = source.href ? (
+                        <Link
+                          to={source.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {source.label}
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          {source.label}
+                        </span>
+                      )
+                      return (
+                        <Fragment key={source.label}>
+                          {chipIndex > 0 && ' '}
+                          {source.excerpts.length > 0 ? (
+                            <Tooltip>
+                              <TooltipTrigger asChild>{label}</TooltipTrigger>
+                              <TooltipContent className="max-w-sm space-y-2">
+                                {source.excerpts.map(
+                                  (excerpt, excerptIndex) => (
+                                    <p
+                                      key={excerptIndex}
+                                      className="line-clamp-6 whitespace-pre-line"
+                                    >
+                                      {excerpt}
+                                    </p>
+                                  ),
+                                )}
+                              </TooltipContent>
+                            </Tooltip>
+                          ) : (
+                            label
+                          )}
+                        </Fragment>
+                      )
+                    })
                   }}
                 >
-                  {block.text}
+                  {normalizeChatCitations(block.text)}
                 </MarkdownWithMath>
               )
             }
